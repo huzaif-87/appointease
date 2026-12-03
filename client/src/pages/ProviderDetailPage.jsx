@@ -17,6 +17,7 @@ import Button from '../components/common/Button';
 import LoadingState from '../components/common/LoadingState';
 import ErrorState from '../components/common/ErrorState';
 import { getProviderById, getProviderAvailability } from '../services/api';
+import { formatFee, resolveEffectiveFee } from '../utils/pricing';
 
 export const ProviderDetailPage = () => {
   const { id } = useParams();
@@ -253,7 +254,7 @@ export const ProviderDetailPage = () => {
 
                   <div className="text-right flex flex-col items-end space-y-2">
                     <span className="text-sm font-extrabold text-slate-900">
-                      ₹{srv.price}
+                      {formatFee(resolveEffectiveFee(provider, srv))}
                     </span>
                     <Link
                       to={`/book?provider=${provider._id}&service=${srv._id}`}

@@ -1,4 +1,5 @@
 const mongoose = require('mongoose');
+const { generateDefaultConsultationFee, isValidConsultationFee } = require('../utils/feeUtils');
 
 /**
  * Provider Schema
@@ -6,6 +7,11 @@ const mongoose = require('mongoose');
  */
 const providerSchema = new mongoose.Schema(
   {
+    userId: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
     name: {
       type: String,
       required: [true, 'Provider name is required'],
@@ -63,6 +69,17 @@ const providerSchema = new mongoose.Schema(
       default: 30,
       min: [10, 'Consultation duration must be at least 10 minutes']
     },
+    consultationFee: {
+      type: Number,
+      min: [0, 'Consultation fee cannot be negative'],
+      default: null
+    },
+    consultationCurrency: {
+      type: String,
+      default: 'INR',
+      trim: true,
+      uppercase: true
+    },
     status: {
       type: String,
       enum: {
@@ -70,6 +87,28 @@ const providerSchema = new mongoose.Schema(
         message: '{VALUE} is not a supported status'
       },
       default: 'ACTIVE'
+    },
+    approvalStatus: {
+      type: String,
+      enum: {
+        values: ['APPROVED', 'PENDING', 'REJECTED', 'SUSPENDED'],
+        message: '{VALUE} is not a supported approval status'
+      },
+      default: 'APPROVED'
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    approvedAt: {
+      type: Date,
+      default: null
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
     }
   },
   {
@@ -77,10 +116,22 @@ const providerSchema = new mongoose.Schema(
   }
 );
 
+// Assign a persisted randomized default consultation fee only when initially missing or placeholder
+providerSchema.pre('save', function (next) {
+  if (this.isNew && !isValidConsultationFee(this.consultationFee)) {
+    this.consultationFee = generateDefaultConsultationFee();
+  }
+  if (!this.consultationCurrency) {
+    this.consultationCurrency = 'INR';
+  }
+  next();
+});
+
 // Indexes
 providerSchema.index({ specialty: 1 });
 providerSchema.index({ location: 1 });
 providerSchema.index({ status: 1 });
+providerSchema.index({ approvalStatus: 1 });
 providerSchema.index({ specialty: 1, location: 1 });
 
 const Provider = mongoose.model('Provider', providerSchema);

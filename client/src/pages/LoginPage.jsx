@@ -70,24 +70,47 @@ export const LoginPage = ({ portalRole = 'PATIENT' }) => {
         localStorage.setItem('appointease_role', user.role);
         localStorage.setItem('appointease_user', JSON.stringify(user));
 
-        // Strict role-based destination routing
+        // Strict role-based destination routing with return redirect support
+        if (redirectPath) {
+          const decoded = decodeURIComponent(redirectPath);
+          if (user.role === 'ADMIN' && decoded.startsWith('/admin') && !decoded.startsWith('/admin/login')) {
+            navigate(decoded);
+            return;
+          }
+          if (user.role === 'PROVIDER' && decoded.startsWith('/provider') && !decoded.startsWith('/provider/login')) {
+            navigate(decoded);
+            return;
+          }
+          if (user.role === 'PATIENT' && !decoded.startsWith('/admin') && !decoded.startsWith('/provider') && !decoded.startsWith('/login')) {
+            navigate(decoded);
+            return;
+          }
+        }
+
         if (user.role === 'ADMIN') {
           navigate('/admin');
         } else if (user.role === 'PROVIDER') {
           navigate('/provider');
         } else {
-          // Patient destination
-          if (redirectPath && redirectPath !== '/' && !redirectPath.startsWith('/admin') && !redirectPath.startsWith('/provider')) {
-            navigate(decodeURIComponent(redirectPath));
-          } else {
-            navigate('/');
-          }
+          navigate('/');
         }
       } else {
         setErrorMessage('Failed to process login token. Please try again.');
       }
     } catch (err) {
-      const msg = err.response?.data?.message || err.message || 'Invalid email or password. Please verify your credentials.';
+      const errorCode = err?.errorCode || err?.raw?.response?.data?.errorCode;
+      const msg =
+        err?.raw?.response?.data?.message ||
+        err?.message ||
+        'Invalid email or password. Please verify your credentials.';
+
+      if (errorCode === 'DOCTOR_PENDING_APPROVAL') {
+        navigate('/doctor/pending', {
+          state: { message: msg, email }
+        });
+        return;
+      }
+
       setErrorMessage(msg);
     } finally {
       setLoading(false);
@@ -109,6 +132,32 @@ export const LoginPage = ({ portalRole = 'PATIENT' }) => {
             {currentConfig.subtitle}
           </p>
         </div>
+
+        {/* Portal Switcher Tabs (Only Patient & Doctor; Admin login is non-advertised) */}
+        {portalRole !== 'ADMIN' && (
+          <div className="grid grid-cols-2 gap-1 p-1 bg-slate-100/90 rounded-xl text-xs font-semibold">
+            <Link
+              to={`/login${redirectPath ? `?redirect=${encodeURIComponent(redirectPath)}` : ''}`}
+              className={`py-1.5 px-2 text-center rounded-lg transition-all ${
+                portalRole === 'PATIENT'
+                  ? 'bg-white text-teal-700 shadow-xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Patient
+            </Link>
+            <Link
+              to={`/doctor/login${redirectPath ? `?redirect=${encodeURIComponent(redirectPath)}` : ''}`}
+              className={`py-1.5 px-2 text-center rounded-lg transition-all ${
+                portalRole === 'PROVIDER'
+                  ? 'bg-white text-blue-700 shadow-xs font-bold'
+                  : 'text-slate-600 hover:text-slate-900'
+              }`}
+            >
+              Doctor
+            </Link>
+          </div>
+        )}
 
         {/* Error Alert */}
         {errorMessage && (
@@ -162,7 +211,7 @@ export const LoginPage = ({ portalRole = 'PATIENT' }) => {
           </Button>
         </form>
 
-        {/* Registration Link */}
+        {/* Registration Link & Portal Quick Links */}
         <div className="space-y-2 pt-2 border-t border-slate-100 text-center text-xs text-slate-500">
           {portalRole === 'PATIENT' ? (
             <div>
@@ -171,10 +220,24 @@ export const LoginPage = ({ portalRole = 'PATIENT' }) => {
                 Create Account
               </Link>
             </div>
+          ) : portalRole === 'PROVIDER' ? (
+            <div className="space-y-2">
+              <div>
+                <span>New healthcare practitioner? </span>
+                <Link to="/doctor/register" className="font-bold text-blue-600 hover:underline">
+                  Apply for Doctor Portal
+                </Link>
+              </div>
+              <div className="flex items-center justify-center gap-3 pt-1 text-[11px] text-slate-500">
+                <Link to="/login" className="hover:text-teal-600 hover:underline font-semibold">
+                  Patient Login
+                </Link>
+              </div>
+            </div>
           ) : (
-            <div className="flex justify-center gap-3 pt-1 text-[11px] text-slate-500">
-              <Link to="/login" className="hover:text-teal-600 hover:underline font-medium">
-                Patient Portal
+            <div className="flex items-center justify-center gap-3 pt-1 text-[11px] text-slate-500">
+              <Link to="/login" className="hover:text-teal-600 hover:underline font-semibold">
+                Return to Patient Portal
               </Link>
             </div>
           )}

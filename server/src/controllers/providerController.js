@@ -27,6 +27,9 @@ const getProviders = asyncHandler(async (req, res) => {
     query.status = status.toUpperCase();
   }
 
+  // Public discovery only surfaces approved providers (legacy providers without approvalStatus default to approved)
+  query.approvalStatus = { $nin: ['PENDING', 'REJECTED', 'SUSPENDED'] };
+
   if (search) {
     query.$or = [
       { name: { $regex: search, $options: 'i' } },

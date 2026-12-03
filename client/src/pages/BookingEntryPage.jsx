@@ -43,6 +43,7 @@ import api, {
 } from '../services/api';
 
 import mapBookingError from '../utils/errorMapper';
+import { formatFee, resolveEffectiveFee } from '../utils/pricing';
 
 // Helper: Get today's date in YYYY-MM-DD
 const getTodayDateStr = () => {
@@ -555,7 +556,9 @@ export const BookingEntryPage = () => {
             </div>
             <div className="flex justify-between items-center py-1">
               <span className="text-slate-500 font-medium">Consultation Fee</span>
-              <span className="font-extrabold text-slate-900">₹{confirmedBooking.service?.price || 500}</span>
+              <span className="font-extrabold text-slate-900">
+                {formatFee(confirmedBooking.amount ?? resolveEffectiveFee(confirmedBooking.provider, confirmedBooking.service))}
+              </span>
             </div>
             {confirmedBooking.reason && (
               <div className="flex justify-between items-start py-1">
@@ -779,7 +782,7 @@ export const BookingEntryPage = () => {
             <div className="py-3 flex justify-between items-center">
               <span className="text-slate-500 font-medium">Consultation Fee:</span>
               <span className="text-base font-extrabold text-slate-900">
-                ₹{selectedService?.price || 500}
+                {formatFee(resolveEffectiveFee(selectedProvider, selectedService))}
               </span>
             </div>
             <div className="py-3 flex justify-between items-center">
@@ -1011,7 +1014,7 @@ export const BookingEntryPage = () => {
                     <p className="text-[11px] text-slate-500">{selectedService.category}</p>
                   </div>
                   <span className="text-xs font-extrabold text-slate-900">
-                    ₹{selectedService.price || 500}
+                    {formatFee(resolveEffectiveFee(selectedProvider, selectedService))}
                   </span>
                 </div>
                 <div className="flex items-center space-x-3 text-[11px] text-slate-500 pt-1">
@@ -1039,7 +1042,7 @@ export const BookingEntryPage = () => {
                 >
                   {availableServices.map((srv) => (
                     <option key={srv._id} value={srv._id}>
-                      {srv.name} ({srv.durationMinutes}m - ₹{srv.price})
+                      {srv.name} ({srv.durationMinutes}m - {formatFee(resolveEffectiveFee(selectedProvider, srv))})
                     </option>
                   ))}
                 </select>

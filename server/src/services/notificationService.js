@@ -69,12 +69,11 @@ const notifyAppointmentConfirmed = async ({
     const providerSpecialty = provider?.specialty || 'Specialist';
     const providerLocation = provider?.location || '';
     const serviceName = service?.name || 'Medical Consultation';
-    const serviceDuration = service?.durationMinutes || 30;
-    const servicePrice = service?.price || 500;
     const appointmentDate = appointment.appointmentDate;
     const startTime = appointment.startTime;
     const endTime = appointment.endTime;
     const appointmentId = appointment.appointmentId;
+    const bookingAmount = typeof appointment.amount === 'number' && appointment.amount > 1 ? appointment.amount : null;
 
     const formattedDate = formatDisplayDate(appointmentDate);
 
@@ -98,9 +97,11 @@ const notifyAppointmentConfirmed = async ({
           userEmail: patientEmail,
           patientName,
           doctorName: providerName,
+          serviceName,
           appointmentDate,
           time: startTime && endTime ? `${startTime} – ${endTime}` : startTime,
-          bookingId: appointmentId || appointment._id?.toString()
+          bookingId: appointmentId || appointment._id?.toString(),
+          amount: bookingAmount
         });
       } catch (emailErr) {
         console.error(`[Booking Confirmation] Confirmation email failed for booking ID ${appointmentId || appointment._id}:`, emailErr.message);
@@ -160,6 +161,7 @@ const notifyAppointmentCancelled = async ({
           userEmail: patientEmail,
           patientName,
           doctorName: providerName,
+          serviceName,
           appointmentDate,
           time: startTime,
           bookingId: appointmentId || appointment._id?.toString(),
@@ -226,9 +228,12 @@ const notifyAppointmentRescheduled = async ({
           userEmail: patientEmail,
           patientName,
           doctorName: providerName,
+          serviceName,
           appointmentDate: newDate,
           time: newStartTime && newEndTime ? `${newStartTime} – ${newEndTime}` : newStartTime,
-          bookingId: appointmentId || appointment._id?.toString()
+          bookingId: appointmentId || appointment._id?.toString(),
+          previousDate,
+          previousStartTime
         });
       } catch (err) {
         console.error('[Notification Service] Reschedule email failed:', err.message);

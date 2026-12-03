@@ -175,7 +175,7 @@ export const HomePage = () => {
                       {service.category}
                     </span>
                     <span className="text-xs font-bold text-slate-900">
-                      ₹{service.price}
+                      ₹{service.price ?? 1}
                     </span>
                   </div>
 
@@ -280,9 +280,13 @@ export const HomePage = () => {
                 </div>
 
                 <div className="pt-3 border-t border-slate-100 flex items-center justify-between">
-                  <span className="text-[11px] text-slate-400">
-                    {provider.consultationDuration} min session
-                  </span>
+                  <div className="text-[11px] text-slate-500">
+                    {provider.consultationFee > 1 ? (
+                      <span className="font-bold text-slate-900">₹{provider.consultationFee}</span>
+                    ) : (
+                      <span>{provider.consultationDuration} min session</span>
+                    )}
+                  </div>
                   <Link
                     to={`/providers/${provider._id}`}
                     className="inline-flex items-center text-xs font-semibold text-teal-600 hover:text-teal-700"

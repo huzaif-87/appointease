@@ -27,6 +27,7 @@ import {
   updateAdminProvider,
   getServices
 } from '../../services/api';
+import { formatFee, isValidFee } from '../../utils/pricing';
 
 export const AdminProvidersPage = () => {
   const [searchParams] = useSearchParams();
@@ -66,6 +67,7 @@ export const AdminProvidersPage = () => {
     location: 'Bangalore',
     serviceIds: [],
     consultationDuration: 30,
+    consultationFee: '',
     status: 'ACTIVE'
   });
 
@@ -131,6 +133,7 @@ export const AdminProvidersPage = () => {
       location: 'Bangalore',
       serviceIds: [],
       consultationDuration: 30,
+      consultationFee: '',
       status: 'ACTIVE'
     });
     setModalError(null);
@@ -154,6 +157,7 @@ export const AdminProvidersPage = () => {
       location: provider.location || '',
       serviceIds: (provider.serviceIds || []).map((s) => (typeof s === 'object' ? s._id : s)),
       consultationDuration: provider.consultationDuration || 30,
+      consultationFee: isValidFee(provider.consultationFee) ? provider.consultationFee : '',
       status: provider.status || 'ACTIVE'
     });
     setModalError(null);
@@ -166,15 +170,26 @@ export const AdminProvidersPage = () => {
       return;
     }
 
+    if (formData.consultationFee !== '' && !isValidFee(formData.consultationFee)) {
+      setModalError('Consultation fee must be a valid amount greater than ₹1.');
+      return;
+    }
+
+    const payload = {
+      ...formData,
+      consultationFee:
+        formData.consultationFee !== '' ? Math.round(Number(formData.consultationFee)) : undefined
+    };
+
     setIsSubmitting(true);
     setModalError(null);
 
     try {
       if (editingProvider) {
-        await updateAdminProvider(editingProvider._id, formData);
+        await updateAdminProvider(editingProvider._id, payload);
         setEditingProvider(null);
       } else {
-        await createAdminProvider(formData);
+        await createAdminProvider(payload);
         setIsAddModalOpen(false);
       }
       resetForm();
@@ -293,6 +308,7 @@ export const AdminProvidersPage = () => {
                   <th className="p-3.5">Specialty & Qualification</th>
                   <th className="p-3.5">Experience</th>
                   <th className="p-3.5">Location</th>
+                  <th className="p-3.5">Consultation Fee</th>
                   <th className="p-3.5">Services Offered</th>
                   <th className="p-3.5">Status</th>
                   <th className="p-3.5 text-right">Actions</th>
@@ -311,6 +327,9 @@ export const AdminProvidersPage = () => {
                     </td>
                     <td className="p-3.5 font-bold text-slate-800">{prov.experienceYears} Years</td>
                     <td className="p-3.5 font-semibold text-slate-700">{prov.location}</td>
+                    <td className="p-3.5 font-extrabold text-slate-900">
+                      {formatFee(prov.consultationFee, 'Service-based')}
+                    </td>
                     <td className="p-3.5">
                       <span className="bg-slate-100 text-slate-800 px-2 py-0.5 rounded text-[11px] font-bold">
                         {prov.serviceIds?.length || 0} Service{(prov.serviceIds?.length || 0) === 1 ? '' : 's'}
@@ -521,6 +540,19 @@ export const AdminProvidersPage = () => {
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
                   />
                 </div>
+
+                <div>
+                  <label className="block font-bold text-slate-700 uppercase tracking-wider mb-1">Consultation Fee (₹)</label>
+                  <input
+                    type="number"
+                    min="2"
+                    step="1"
+                    placeholder="e.g. 500"
+                    value={formData.consultationFee}
+                    onChange={(e) => setFormData({ ...formData, consultationFee: e.target.value })}
+                    className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-teal-500 focus:outline-none"
+                  />
+                </div>
               </div>
 
               <div>
@@ -540,7 +572,7 @@ export const AdminProvidersPage = () => {
                         }}
                         className="rounded text-teal-600 focus:ring-teal-500"
                       />
-                      <span>{srv.name} ({srv.category}) — ₹{srv.price}</span>
+                      <span>{srv.name} ({srv.category}) — {formatFee(srv.price)}</span>
                     </label>
                   ))}
                 </div>

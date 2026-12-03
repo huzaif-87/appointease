@@ -1,6 +1,7 @@
 import React, { useState, useEffect } from 'react';
 import { Stethoscope, DollarSign, Clock, CheckCircle2, AlertCircle, ShieldCheck } from 'lucide-react';
 import { getProviderConsoleServices } from '../../services/api';
+import { formatFee } from '../../utils/pricing';
 
 export default function ProviderServicesPage() {
   const [services, setServices] = useState([]);
@@ -88,8 +89,7 @@ export default function ProviderServicesPage() {
                   <span>{service.durationMinutes || service.duration || 30} mins</span>
                 </div>
                 <div className="flex items-center gap-1 font-bold text-slate-900 text-sm">
-                  <DollarSign className="w-4 h-4 text-emerald-600" />
-                  <span>{service.price}</span>
+                  <span>{formatFee(service.price)}</span>
                 </div>
               </div>
             </div>

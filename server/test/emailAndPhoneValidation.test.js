@@ -2,6 +2,7 @@ const http = require('http');
 const assert = require('assert');
 const mongoose = require('mongoose');
 const { app } = require('../src/server');
+const { connectDB } = require('../src/config/db');
 const { User, Appointment } = require('../src/models');
 const {
   sendEmail,
@@ -68,10 +69,7 @@ const runSuite = async () => {
   console.log('====================================================\n');
 
   // Verify MongoDB connection
-  if (mongoose.connection.readyState !== 1) {
-    const dbUri = process.env.MONGODB_URI || process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/appointease';
-    await mongoose.connect(dbUri);
-  }
+  await connectDB();
 
   const initialApptCount = await Appointment.countDocuments();
   console.log(`Baseline initial appointments in DB: ${initialApptCount}`);
@@ -389,7 +387,7 @@ const runSuite = async () => {
 
     setTransporter({
       sendMail: async (opts) => {
-        if (/Confirmed/i.test(opts.subject)) confirmedRecipient = opts.to;
+        if (/Confirm/i.test(opts.subject)) confirmedRecipient = opts.to;
         if (/Cancelled/i.test(opts.subject)) cancelledRecipient = opts.to;
         if (/Rescheduled/i.test(opts.subject)) rescheduledRecipient = opts.to;
         return {

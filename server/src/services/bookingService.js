@@ -15,10 +15,25 @@ const {
   notifyAppointmentCancelled,
   notifyAppointmentRescheduled
 } = require('./notificationService');
-const {
-  sendRescheduleConfirmationEmail,
-  sendCancellationEmail
-} = require('./emailService');
+const { isValidConsultationFee, resolveEffectiveConsultationFee } = require('../utils/feeUtils');
+
+/**
+ * Resolve authoritative consultation fee for a booking.
+ * Precedence: provider.consultationFee (> 1) -> service.price (> 1).
+ * Throws explicit 400 error if neither is configured (never silently falls back to ₹1).
+ */
+const resolveProviderConsultationFee = async (provider, service) => {
+  const effectiveFee = resolveEffectiveConsultationFee(provider, service);
+  if (!isValidConsultationFee(effectiveFee)) {
+    const error = new Error(
+      'Consultation fee is not configured for this provider or service. Please contact an administrator.'
+    );
+    error.statusCode = 400;
+    error.errorCode = 'CONSULTATION_FEE_NOT_CONFIGURED';
+    throw error;
+  }
+  return effectiveFee;
+};
 
 const CANCELLATION_WINDOW_MINUTES = parseInt(process.env.CANCELLATION_WINDOW_MINUTES, 10) || 120;
 const RESCHEDULE_WINDOW_MINUTES = parseInt(process.env.RESCHEDULE_WINDOW_MINUTES, 10) || 120;
@@ -361,6 +376,8 @@ const bookAppointment = async ({
 
         // Generate unique appointment ID
         const appointmentId = generateAppointmentId(appointmentDate);
+        const effectiveFee = await resolveProviderConsultationFee(provider, service);
+        const effectiveFeePaise = Math.round(effectiveFee * 100);
 
         const [newAppointment] = await Appointment.create(
           [
@@ -373,6 +390,9 @@ const bookAppointment = async ({
               startTime,
               endTime: calculatedEndTime,
               status: 'CONFIRMED',
+              amount: effectiveFee,
+              amountPaise: effectiveFeePaise,
+              currency: provider.consultationCurrency || service.currency || 'INR',
               reason: (reason || '').trim(),
               notes: (notes || '').trim()
             }
@@ -389,12 +409,16 @@ const bookAppointment = async ({
             startTime: newAppointment.startTime,
             endTime: newAppointment.endTime,
             status: newAppointment.status,
+            amount: newAppointment.amount,
+            amountPaise: newAppointment.amountPaise,
+            currency: newAppointment.currency || 'INR',
             provider: {
               _id: provider._id,
               id: provider._id,
               name: provider.name,
               specialty: provider.specialty,
-              location: provider.location
+              location: provider.location,
+              consultationFee: effectiveFee
             },
             service: {
               _id: service._id,
@@ -402,7 +426,9 @@ const bookAppointment = async ({
               name: service.name,
               category: service.category,
               durationMinutes: duration,
-              price: service.price
+              price: effectiveFee,
+              priceInPaise: effectiveFeePaise,
+              currency: provider.consultationCurrency || service.currency || 'INR'
             },
             reason: newAppointment.reason,
             notes: newAppointment.notes,
@@ -535,6 +561,8 @@ const bookAppointment = async ({
       }
 
       const appointmentId = generateAppointmentId(appointmentDate);
+      const effectiveFee = await resolveProviderConsultationFee(provider, service);
+      const effectiveFeePaise = Math.round(effectiveFee * 100);
 
       const newAppointment = await Appointment.create({
         appointmentId,
@@ -545,6 +573,9 @@ const bookAppointment = async ({
         startTime,
         endTime: calculatedEndTime,
         status: 'CONFIRMED',
+        amount: effectiveFee,
+        amountPaise: effectiveFeePaise,
+        currency: provider.consultationCurrency || service.currency || 'INR',
         reason: (reason || '').trim(),
         notes: (notes || '').trim()
       });
@@ -558,12 +589,16 @@ const bookAppointment = async ({
           startTime: newAppointment.startTime,
           endTime: newAppointment.endTime,
           status: newAppointment.status,
+          amount: newAppointment.amount,
+          amountPaise: newAppointment.amountPaise,
+          currency: newAppointment.currency || 'INR',
           provider: {
             _id: provider._id,
             id: provider._id,
             name: provider.name,
             specialty: provider.specialty,
-            location: provider.location
+            location: provider.location,
+            consultationFee: effectiveFee
           },
           service: {
             _id: service._id,
@@ -571,7 +606,9 @@ const bookAppointment = async ({
             name: service.name,
             category: service.category,
             durationMinutes: duration,
-            price: service.price
+            price: effectiveFee,
+            priceInPaise: effectiveFeePaise,
+            currency: provider.consultationCurrency || service.currency || 'INR'
           },
           reason: newAppointment.reason,
           notes: newAppointment.notes,
@@ -633,7 +670,7 @@ const getPatientAppointments = async ({ patientId, status, timeframe }) => {
   }
 
   const appointments = await Appointment.find(query)
-    .populate('providerId', 'name specialty location consultationDuration')
+    .populate('providerId', 'name specialty location consultationDuration consultationFee')
     .populate('serviceId', 'name category durationMinutes price')
     .sort({ appointmentDate: -1, startTime: -1 })
     .lean();
@@ -655,13 +692,17 @@ const getPatientAppointments = async ({ patientId, status, timeframe }) => {
       endTime: apt.endTime,
       status: apt.status,
       isPast,
+      amount: apt.amount ?? apt.providerId?.consultationFee ?? apt.serviceId?.price ?? 500,
+      amountPaise: apt.amountPaise ?? (apt.amount ? Math.round(apt.amount * 100) : (apt.providerId?.consultationFee ? Math.round(apt.providerId.consultationFee * 100) : 50000)),
+      currency: apt.currency || 'INR',
       provider: apt.providerId
         ? {
             _id: apt.providerId._id,
             id: apt.providerId._id,
             name: apt.providerId.name,
             specialty: apt.providerId.specialty,
-            location: apt.providerId.location
+            location: apt.providerId.location,
+            consultationFee: apt.providerId.consultationFee ?? null
           }
         : null,
       service: apt.serviceId
@@ -671,7 +712,9 @@ const getPatientAppointments = async ({ patientId, status, timeframe }) => {
             name: apt.serviceId.name,
             category: apt.serviceId.category,
             durationMinutes: apt.serviceId.durationMinutes,
-            price: apt.serviceId.price
+            price: apt.serviceId.price ?? 1,
+            priceInPaise: apt.serviceId.priceInPaise ?? 100,
+            currency: apt.serviceId.currency || 'INR'
           }
         : null,
       reason: apt.reason,
@@ -777,31 +820,8 @@ const cancelAppointment = async ({ patientId, appointmentId, cancellationReason 
   appointment.cancelledAt = new Date();
   await appointment.save();
 
-  await appointment.populate('userId', 'name email');
   await appointment.populate('providerId', 'name specialty location consultationDuration');
   await appointment.populate('serviceId', 'name category durationMinutes price');
-
-  const cancelBookingId = appointment.appointmentId || appointment._id.toString();
-  const cancelUserEmail = appointment.userId?.email;
-  const cancelPatientName = appointment.userId?.name || 'Patient';
-  const cancelDoctorName = appointment.providerId?.name || 'Doctor';
-  const cancelTime = appointment.startTime && appointment.endTime
-    ? `${appointment.startTime} – ${appointment.endTime}`
-    : appointment.startTime;
-
-  sendCancellationEmail({
-    userEmail: cancelUserEmail,
-    patientName: cancelPatientName,
-    doctorName: cancelDoctorName,
-    appointmentDate: appointment.appointmentDate,
-    time: cancelTime,
-    bookingId: cancelBookingId,
-    cancellationReason: appointment.cancellationReason
-  }).then((res) => {
-    console.log(`[Cancellation Route] Email result for booking ID ${cancelBookingId}:`, res);
-  }).catch((err) => {
-    console.error(`[Cancellation Route] Error sending email for booking ID ${cancelBookingId}:`, err.message);
-  });
 
   const cancellationResult = {
     appointmentId: appointment.appointmentId,
@@ -1097,27 +1117,6 @@ const rescheduleAppointment = async ({
           .populate('providerId', 'name specialty location')
           .populate('serviceId', 'name category durationMinutes price');
 
-        const txRescheduleBookingId = updatedAppointment.appointmentId || updatedAppointment._id.toString();
-        const txRescheduleUserEmail = updatedAppointment.userId?.email;
-        const txReschedulePatientName = updatedAppointment.userId?.name || 'Patient';
-        const txRescheduleDoctorName = updatedAppointment.providerId?.name || provider.name || 'Doctor';
-        const txRescheduleTime = updatedAppointment.startTime && updatedAppointment.endTime
-          ? `${updatedAppointment.startTime} – ${updatedAppointment.endTime}`
-          : updatedAppointment.startTime;
-
-        sendRescheduleConfirmationEmail({
-          userEmail: txRescheduleUserEmail,
-          patientName: txReschedulePatientName,
-          doctorName: txRescheduleDoctorName,
-          appointmentDate: updatedAppointment.appointmentDate,
-          time: txRescheduleTime,
-          bookingId: txRescheduleBookingId
-        }).then((res) => {
-          console.log(`[Reschedule Route] Email result for booking ID ${txRescheduleBookingId}:`, res);
-        }).catch((err) => {
-          console.error(`[Reschedule Route] Error sending email for booking ID ${txRescheduleBookingId}:`, err.message);
-        });
-
         await session.commitTransaction();
 
         const rescheduleResult = {
@@ -1263,27 +1262,6 @@ const rescheduleAppointment = async ({
         .populate('providerId', 'name specialty location')
         .populate('serviceId', 'name category durationMinutes price');
 
-      const standaloneRescheduleBookingId = updatedAppointment.appointmentId || updatedAppointment._id.toString();
-      const standaloneRescheduleUserEmail = updatedAppointment.userId?.email;
-      const standaloneReschedulePatientName = updatedAppointment.userId?.name || 'Patient';
-      const standaloneRescheduleDoctorName = updatedAppointment.providerId?.name || provider.name || 'Doctor';
-      const standaloneRescheduleTime = updatedAppointment.startTime && updatedAppointment.endTime
-        ? `${updatedAppointment.startTime} – ${updatedAppointment.endTime}`
-        : updatedAppointment.startTime;
-
-      sendRescheduleConfirmationEmail({
-        userEmail: standaloneRescheduleUserEmail,
-        patientName: standaloneReschedulePatientName,
-        doctorName: standaloneRescheduleDoctorName,
-        appointmentDate: updatedAppointment.appointmentDate,
-        time: standaloneRescheduleTime,
-        bookingId: standaloneRescheduleBookingId
-      }).then((res) => {
-        console.log(`[Reschedule Route] Email result for booking ID ${standaloneRescheduleBookingId}:`, res);
-      }).catch((err) => {
-        console.error(`[Reschedule Route] Error sending email for booking ID ${standaloneRescheduleBookingId}:`, err.message);
-      });
-
       const rescheduleResult = {
         appointmentId: updatedAppointment.appointmentId,
         date: appointmentDate,
@@ -1376,6 +1354,9 @@ const getAppointmentById = async ({ appointmentId, patientId }) => {
     endTime: appointment.endTime,
     status: appointment.status,
     isPast,
+    amount: appointment.amount ?? appointment.serviceId?.price ?? 1,
+    amountPaise: appointment.amountPaise ?? appointment.serviceId?.priceInPaise ?? 100,
+    currency: appointment.currency || 'INR',
     provider: appointment.providerId
       ? {
           _id: appointment.providerId._id,
@@ -1392,7 +1373,9 @@ const getAppointmentById = async ({ appointmentId, patientId }) => {
           name: appointment.serviceId.name,
           category: appointment.serviceId.category,
           durationMinutes: appointment.serviceId.durationMinutes,
-          price: appointment.serviceId.price
+          price: appointment.serviceId.price ?? 1,
+          priceInPaise: appointment.serviceId.priceInPaise ?? 100,
+          currency: appointment.serviceId.currency || 'INR'
         }
       : null,
     reason: appointment.reason,

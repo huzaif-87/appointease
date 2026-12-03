@@ -27,6 +27,7 @@ import {
   getProviders,
   getServices
 } from '../../services/api';
+import { formatFee, resolveEffectiveFee } from '../../utils/pricing';
 
 const format12Hour = (time24) => {
   if (!time24) return '';
@@ -315,7 +316,9 @@ export const AdminAppointmentsPage = () => {
                     </td>
                     <td className="p-3.5">
                       <div className="font-medium text-slate-800">{apt.serviceId?.name}</div>
-                      <div className="text-[11px] text-slate-500">₹{apt.serviceId?.price || 500}</div>
+                      <div className="text-[11px] text-slate-500">
+                        {formatFee(apt.amount ?? resolveEffectiveFee(apt.providerId, apt.serviceId))}
+                      </div>
                     </td>
                     <td className="p-3.5">
                       <div className="font-bold text-slate-900">{formatFriendlyDate(apt.appointmentDate)}</div>

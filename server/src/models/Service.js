@@ -31,8 +31,17 @@ const serviceSchema = new mongoose.Schema(
     price: {
       type: Number,
       required: [true, 'Service fee/price is required'],
-      min: [0, 'Price cannot be negative'],
-      default: 0
+      min: [2, 'Price must be greater than ₹1']
+    },
+    priceInPaise: {
+      type: Number,
+      min: [200, 'Price in paise must be greater than 100']
+    },
+    currency: {
+      type: String,
+      default: 'INR',
+      trim: true,
+      uppercase: true
     },
     status: {
       type: String,
@@ -47,6 +56,17 @@ const serviceSchema = new mongoose.Schema(
     timestamps: true
   }
 );
+
+// Ensure currency defaults to INR and priceInPaise stays synchronized when price changes
+serviceSchema.pre('save', function (next) {
+  if (typeof this.price === 'number' && Number.isFinite(this.price) && this.price >= 0) {
+    this.priceInPaise = Math.round(this.price * 100);
+  }
+  if (!this.currency) {
+    this.currency = 'INR';
+  }
+  next();
+});
 
 // Indexes
 serviceSchema.index({ category: 1 });

@@ -11,6 +11,8 @@ import MyAppointmentsPage from './pages/MyAppointmentsPage';
 import ProfilePage from './pages/ProfilePage';
 import LoginPage from './pages/LoginPage';
 import RegisterPage from './pages/RegisterPage';
+import DoctorRegisterPage from './pages/DoctorRegisterPage';
+import DoctorPendingPage from './pages/DoctorPendingPage';
 import ForgotPasswordPage from './pages/ForgotPasswordPage';
 import ResetPasswordPage from './pages/ResetPasswordPage';
 import VerifyEmailPage from './pages/VerifyEmailPage';
@@ -20,6 +22,7 @@ import AdminLayout from './components/admin/AdminLayout';
 import AdminOverviewPage from './pages/admin/AdminOverviewPage';
 import AdminAppointmentsPage from './pages/admin/AdminAppointmentsPage';
 import AdminProvidersPage from './pages/admin/AdminProvidersPage';
+import AdminDoctorRequestsPage from './pages/admin/AdminDoctorRequestsPage';
 import AdminServicesPage from './pages/admin/AdminServicesPage';
 import AdminAvailabilityPage from './pages/admin/AdminAvailabilityPage';
 import AdminUsersPage from './pages/admin/AdminUsersPage';
@@ -94,6 +97,46 @@ function App() {
           element={
             <Layout>
               <LoginPage portalRole="PROVIDER" />
+            </Layout>
+          }
+        />
+        <Route
+          path="/doctor/login"
+          element={
+            <Layout>
+              <LoginPage portalRole="PROVIDER" />
+            </Layout>
+          }
+        />
+        <Route
+          path="/doctor/register"
+          element={
+            <Layout>
+              <DoctorRegisterPage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/provider/register"
+          element={
+            <Layout>
+              <DoctorRegisterPage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/doctor/pending"
+          element={
+            <Layout>
+              <DoctorPendingPage />
+            </Layout>
+          }
+        />
+        <Route
+          path="/provider/pending"
+          element={
+            <Layout>
+              <DoctorPendingPage />
             </Layout>
           }
         />
@@ -199,6 +242,7 @@ function App() {
                   <Route path="" element={<AdminOverviewPage />} />
                   <Route path="appointments" element={<AdminAppointmentsPage />} />
                   <Route path="providers" element={<AdminProvidersPage />} />
+                  <Route path="doctor-requests" element={<AdminDoctorRequestsPage />} />
                   <Route path="services" element={<AdminServicesPage />} />
                   <Route path="availability" element={<AdminAvailabilityPage />} />
                   <Route path="users" element={<AdminUsersPage />} />

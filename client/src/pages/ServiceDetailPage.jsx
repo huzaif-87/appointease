@@ -16,6 +16,7 @@ import Button from '../components/common/Button';
 import LoadingState from '../components/common/LoadingState';
 import ErrorState from '../components/common/ErrorState';
 import { getServiceById, getProviders } from '../services/api';
+import { formatFee } from '../utils/pricing';
 
 export const ServiceDetailPage = () => {
   const { id } = useParams();
@@ -129,7 +130,7 @@ export const ServiceDetailPage = () => {
             <div>
               <span className="text-xs text-slate-400 uppercase font-medium">Standard Consultation Fee</span>
               <div className="text-3xl font-extrabold text-slate-900 mt-0.5">
-                ₹{service.price}
+                {formatFee(service.price)}
               </div>
             </div>
 

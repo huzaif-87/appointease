@@ -266,7 +266,9 @@ const calculateSlots = async ({ providerId, serviceId, date, excludeAppointmentI
         name: service.name,
         category: service.category,
         durationMinutes: service.durationMinutes,
-        price: service.price
+        price: service.price ?? 1,
+        priceInPaise: service.priceInPaise ?? 100,
+        currency: service.currency || 'INR'
       },
       date,
       timezone: APP_TIMEZONE,
@@ -339,7 +341,9 @@ const calculateSlots = async ({ providerId, serviceId, date, excludeAppointmentI
       name: service.name,
       category: service.category,
       durationMinutes: duration,
-      price: service.price
+      price: service.price ?? 1,
+      priceInPaise: service.priceInPaise ?? 100,
+      currency: service.currency || 'INR'
     },
     date,
     dayOfWeek: dateInfo.dayOfWeek,

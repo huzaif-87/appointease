@@ -16,6 +16,7 @@ import {
 import Card from '../common/Card';
 import Button from '../common/Button';
 import api, { getSmartRecommendations } from '../../services/api';
+import { formatFee, resolveEffectiveFee } from '../../utils/pricing';
 
 // Helper: 12-hour format
 const format12Hour = (time24) => {
@@ -50,10 +51,11 @@ export const SmartSchedulingWidget = () => {
   const [selectedSlotIndex, setSelectedSlotIndex] = useState(0);
 
   const sampleSuggestions = [
-    'After 5 PM this week',
-    'Earliest appointment tomorrow',
-    'Cardiology this week in the evening',
-    'Monday or Wednesday afternoon'
+    'Find a cardiologist tomorrow morning',
+    'Dermatologist next Monday after 4 PM',
+    'Find a dentist this weekend',
+    'General physician tomorrow between 10 AM and 1 PM',
+    'Doctor for skin problems'
   ];
 
   const handleSearch = async (overrideQuery) => {
@@ -229,20 +231,31 @@ export const SmartSchedulingWidget = () => {
           </div>
         )}
 
-        {/* Fallback / Notice */}
+        {/* Fallback / Notice with Retry */}
         {errorMessage && (
           <div className="p-4 rounded-xl bg-slate-50 border border-slate-200 text-slate-700 text-xs flex items-start gap-3">
             <AlertCircle className="w-5 h-5 text-slate-500 flex-shrink-0 mt-0.5" />
-            <div>
+            <div className="space-y-2 flex-1">
               <p className="font-semibold">{errorMessage}</p>
-              <Button
-                size="sm"
-                variant="outline"
-                onClick={() => navigate('/book')}
-                className="mt-2 text-xs"
-              >
-                Go to Manual Booking &rarr;
-              </Button>
+              <div className="flex flex-wrap items-center gap-2 pt-1">
+                <Button
+                  size="sm"
+                  variant="primary"
+                  onClick={() => handleSearch()}
+                  icon={RefreshCw}
+                  className="text-xs"
+                >
+                  Retry Search
+                </Button>
+                <Button
+                  size="sm"
+                  variant="outline"
+                  onClick={() => navigate('/providers')}
+                  className="text-xs"
+                >
+                  Browse Doctors Manually &rarr;
+                </Button>
+              </div>
             </div>
           </div>
         )}
@@ -297,7 +310,7 @@ export const SmartSchedulingWidget = () => {
                         Best Match
                       </span>
                       <span className="text-xs font-semibold text-teal-100 bg-teal-800/60 px-2.5 py-0.5 rounded-md">
-                        ₹{bestMatch.service?.price || 500}
+                        {formatFee(bestMatch.effectiveFee ?? resolveEffectiveFee(bestMatch.provider, bestMatch.service))}
                       </span>
                     </div>
 
@@ -407,7 +420,7 @@ export const SmartSchedulingWidget = () => {
 
                             <div className="pt-2 border-t border-slate-100 flex items-center justify-between gap-2">
                               <span className="text-xs font-bold text-slate-700">
-                                ₹{match.service?.price || 500}
+                                {formatFee(match.effectiveFee ?? resolveEffectiveFee(match.provider, match.service))}
                               </span>
                               <Button
                                 size="sm"

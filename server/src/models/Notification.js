@@ -19,7 +19,8 @@ const notificationSchema = new mongoose.Schema(
         values: [
           'APPOINTMENT_CONFIRMED',
           'APPOINTMENT_CANCELLED',
-          'APPOINTMENT_RESCHEDULED'
+          'APPOINTMENT_RESCHEDULED',
+          'SYSTEM_ALERT'
         ],
         message: '{VALUE} is not a valid notification type'
       }
@@ -38,8 +39,11 @@ const notificationSchema = new mongoose.Schema(
     },
     appointmentId: {
       type: String,
-      required: [true, 'Appointment reference ID is required'],
-      trim: true
+      required: function () {
+        return this.type !== 'SYSTEM_ALERT';
+      },
+      trim: true,
+      default: ''
     },
     read: {
       type: Boolean,

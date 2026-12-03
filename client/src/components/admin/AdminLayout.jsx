@@ -1,5 +1,6 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
+import { getAdminDoctorRequests } from '../../services/api';
 import {
   LayoutDashboard,
   Calendar,
@@ -17,8 +18,24 @@ import {
 
 export const AdminLayout = ({ children }) => {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [pendingCount, setPendingCount] = useState(0);
   const location = useLocation();
   const navigate = useNavigate();
+
+  useEffect(() => {
+    let active = true;
+    getAdminDoctorRequests({ status: 'PENDING' })
+      .then((res) => {
+        if (active) {
+          const count = res?.data?.counts?.PENDING ?? res?.data?.requests?.length ?? 0;
+          setPendingCount(count);
+        }
+      })
+      .catch(() => {});
+    return () => {
+      active = false;
+    };
+  }, [location.pathname]);
 
   const userRole = (localStorage.getItem('appointease_role') || 'ADMIN').toUpperCase();
   const storedUserRaw = localStorage.getItem('appointease_user');
@@ -28,6 +45,7 @@ export const AdminLayout = ({ children }) => {
     { name: 'Overview', path: '/admin', icon: LayoutDashboard, exact: true },
     { name: 'Appointments', path: '/admin/appointments', icon: Calendar },
     { name: 'Providers', path: '/admin/providers', icon: UserCheck },
+    { name: 'Doctor Requests', path: '/admin/doctor-requests', icon: ShieldCheck },
     { name: 'Services', path: '/admin/services', icon: Briefcase },
     { name: 'Availability', path: '/admin/availability', icon: Clock },
     { name: 'Users', path: '/admin/users', icon: Users }
@@ -115,6 +133,11 @@ export const AdminLayout = ({ children }) => {
                   <Icon className={`w-4 h-4 ${active ? 'text-white' : 'text-slate-400'}`} />
                   <span>{item.name}</span>
                 </div>
+                {item.path === '/admin/doctor-requests' && pendingCount > 0 && (
+                  <span className="px-1.5 py-0.5 rounded-full text-[10px] font-bold bg-amber-400 text-slate-950">
+                    {pendingCount}
+                  </span>
+                )}
               </Link>
             );
           })}

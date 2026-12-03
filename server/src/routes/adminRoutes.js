@@ -7,6 +7,11 @@ const {
   getAdminProviders,
   createAdminProvider,
   updateAdminProvider,
+  getDoctorRequests,
+  approveDoctorRequest,
+  rejectDoctorRequest,
+  suspendDoctorAccount,
+  reactivateDoctorAccount,
   getAdminServices,
   createAdminService,
   updateAdminService,
@@ -34,6 +39,13 @@ router.patch('/appointments/:id/status', updateAdminAppointmentStatus);
 router.get('/providers', getAdminProviders);
 router.post('/providers', createAdminProvider);
 router.patch('/providers/:id', updateAdminProvider);
+
+// Doctor Applications & Approval Management
+router.get('/doctor-requests', getDoctorRequests);
+router.patch('/doctor-requests/:id/approve', approveDoctorRequest);
+router.patch('/doctor-requests/:id/reject', rejectDoctorRequest);
+router.patch('/doctor-requests/:id/suspend', suspendDoctorAccount);
+router.patch('/doctor-requests/:id/reactivate', reactivateDoctorAccount);
 
 // Services Catalog Management
 router.get('/services', getAdminServices);

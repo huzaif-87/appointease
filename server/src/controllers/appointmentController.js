@@ -288,6 +288,7 @@ const confirmBookingHandler = asyncHandler(async (req, res) => {
         userEmail,
         patientName,
         doctorName,
+        serviceName: confirmedBooking.serviceId?.name || 'Clinical Consultation',
         appointmentDate,
         time,
         bookingId

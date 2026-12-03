@@ -210,21 +210,32 @@ export const Navbar = () => {
                 </button>
               </div>
             ) : (
-              <div className="grid grid-cols-2 gap-2 pt-1">
-                <Link
-                  to="/login"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="text-center text-xs font-bold py-2 border border-slate-200 rounded-lg text-slate-700"
-                >
-                  Sign In
-                </Link>
-                <Link
-                  to="/register"
-                  onClick={() => setMobileMenuOpen(false)}
-                  className="text-center text-xs font-bold py-2 bg-teal-600 text-white rounded-lg"
-                >
-                  Register
-                </Link>
+              <div className="space-y-2 pt-1">
+                <div className="grid grid-cols-2 gap-2">
+                  <Link
+                    to="/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center text-xs font-bold py-2 border border-slate-200 rounded-lg text-slate-700 hover:bg-slate-50"
+                  >
+                    Sign In
+                  </Link>
+                  <Link
+                    to="/register"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="text-center text-xs font-bold py-2 bg-teal-600 text-white rounded-lg hover:bg-teal-700"
+                  >
+                    Register
+                  </Link>
+                </div>
+                <div className="pt-2 text-center text-[11px] text-slate-500 flex items-center justify-center gap-2 border-t border-slate-100">
+                  <Link
+                    to="/doctor/login"
+                    onClick={() => setMobileMenuOpen(false)}
+                    className="hover:text-blue-600 hover:underline font-medium"
+                  >
+                    Doctor Login
+                  </Link>
+                </div>
               </div>
             )}
           </div>

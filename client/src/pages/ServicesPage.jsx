@@ -16,6 +16,7 @@ import LoadingState from '../components/common/LoadingState';
 import ErrorState from '../components/common/ErrorState';
 import EmptyState from '../components/common/EmptyState';
 import { getServices } from '../services/api';
+import { formatFee } from '../utils/pricing';
 
 export const ServicesPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -205,7 +206,7 @@ export const ServicesPage = () => {
                     {service.category}
                   </span>
                   <span className="text-base font-bold text-slate-900">
-                    ₹{service.price}
+                    {formatFee(service.price)}
                   </span>
                 </div>
 
