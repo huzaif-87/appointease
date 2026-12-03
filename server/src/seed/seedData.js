@@ -21,126 +21,126 @@ const generateSyntheticDataset = async () => {
       name: 'General Health Consultation',
       category: 'General Consultation',
       durationMinutes: 30,
-      price: 500,
+      price: 1,
       description: 'Comprehensive physical examination and general health evaluation by a senior physician.'
     },
     {
       name: 'Preventive Executive Health Check',
       category: 'General Consultation',
       durationMinutes: 45,
-      price: 850,
+      price: 1,
       description: 'Detailed wellness consultation with metabolic risk profile assessment and lifestyle guidance.'
     },
     {
       name: 'Comprehensive Cardiology Consultation',
       category: 'Cardiology Consultation',
       durationMinutes: 45,
-      price: 1200,
+      price: 1,
       description: 'Clinical evaluation of heart disease, chest symptoms, ECG review, and cardiac risk assessment.'
     },
     {
       name: 'Hypertension & Lipid Review',
       category: 'Cardiology Consultation',
       durationMinutes: 30,
-      price: 900,
+      price: 1,
       description: 'Specialized follow-up for blood pressure regulation and cholesterol monitoring.'
     },
     {
       name: 'Clinical Dermatology Consultation',
       category: 'Dermatology Consultation',
       durationMinutes: 30,
-      price: 800,
+      price: 1,
       description: 'Expert diagnosis and management of skin rashes, infections, eczema, and psoriasis.'
     },
     {
       name: 'Acne & Skin Aesthetics Assessment',
       category: 'Dermatology Consultation',
       durationMinutes: 30,
-      price: 1000,
+      price: 1,
       description: 'Personalized aesthetic skin evaluation, acne therapy planning, and pigmentation consultation.'
     },
     {
       name: 'Comprehensive Dental Examination & Cleaning',
       category: 'Dental Consultation',
       durationMinutes: 45,
-      price: 750,
+      price: 1,
       description: 'Full oral prophylaxis, periodontal charting, cavity inspection, and hygiene advice.'
     },
     {
       name: 'Orthodontic & Smile Alignment Review',
       category: 'Dental Consultation',
       durationMinutes: 30,
-      price: 950,
+      price: 1,
       description: 'Assessment for dental braces, clear aligners, and bite correction.'
     },
     {
       name: 'Orthopedic Joint & Bone Consultation',
       category: 'Orthopedic Consultation',
       durationMinutes: 30,
-      price: 1000,
+      price: 1,
       description: 'Evaluation of arthritis, joint pain, osteoporosis, and musculoskeletal mobility disorders.'
     },
     {
       name: 'Spine & Sports Injury Consultation',
       category: 'Orthopedic Consultation',
       durationMinutes: 45,
-      price: 1250,
+      price: 1,
       description: 'Specialist assessment of ligament tears, acute sports trauma, and lower back disorders.'
     },
     {
       name: 'Musculoskeletal Physiotherapy Session',
       category: 'Physiotherapy',
       durationMinutes: 45,
-      price: 800,
+      price: 1,
       description: 'Targeted physical rehabilitation for muscle strain, neck stiffness, and joint mobilization.'
     },
     {
       name: 'Post-Surgical Rehabilitation Therapy',
       category: 'Physiotherapy',
       durationMinutes: 60,
-      price: 1100,
+      price: 1,
       description: 'Supervised recovery exercises and mobility conditioning following orthopedic or spine surgery.'
     },
     {
       name: 'Clinical Diet & Nutrition Counseling',
       category: 'Nutrition Consultation',
       durationMinutes: 45,
-      price: 700,
+      price: 1,
       description: 'Dietary therapy for diabetic management, gastrointestinal health, and micronutrient balance.'
     },
     {
       name: 'Weight & Metabolic Lifestyle Consultation',
       category: 'Nutrition Consultation',
       durationMinutes: 30,
-      price: 600,
+      price: 1,
       description: 'Customized caloric intake planning, body composition review, and metabolic optimization.'
     },
     {
       name: 'Cognitive Behavioral Therapy (CBT) Session',
       category: 'Mental Wellness Consultation',
       durationMinutes: 60,
-      price: 1500,
+      price: 1,
       description: 'Evidence-based psychotherapy for anxiety, depressive episodes, and cognitive restructuring.'
     },
     {
       name: 'Stress & Work-Life Counseling',
       category: 'Mental Wellness Consultation',
       durationMinutes: 45,
-      price: 1200,
+      price: 1,
       description: 'Confidential psychological guidance for burnout, interpersonal strain, and sleep disturbances.'
     },
     {
       name: 'Pediatric Growth & Developmental Wellness',
       category: 'Pediatric Consultation',
       durationMinutes: 30,
-      price: 750,
+      price: 1,
       description: 'Routine child wellness screening, immunization scheduling, and developmental milestones tracking.'
     },
     {
       name: 'Comprehensive Eye Examination & Vision Check',
       category: 'Ophthalmology Consultation',
       durationMinutes: 30,
-      price: 650,
+      price: 1,
       description: 'Refraction assessment, intraocular pressure screening, and digital eye strain evaluation.'
     }
   ];
@@ -150,7 +150,9 @@ const generateSyntheticDataset = async () => {
     name: s.name,
     category: s.category,
     durationMinutes: s.durationMinutes,
-    price: s.price,
+    price: 1,
+    priceInPaise: 100,
+    currency: 'INR',
     description: s.description,
     status: 'ACTIVE'
   }));

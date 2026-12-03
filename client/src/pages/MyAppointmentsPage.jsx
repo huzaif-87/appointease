@@ -21,6 +21,7 @@ import LoadingState from '../components/common/LoadingState';
 import EmptyState from '../components/common/EmptyState';
 import api, { getMyAppointments, cancelAppointment } from '../services/api';
 import mapBookingError from '../utils/errorMapper';
+import { formatFee, resolveEffectiveFee } from '../utils/pricing';
 
 // Helper: Format YYYY-MM-DD into friendly readable date
 const formatFriendlyDate = (dateStr) => {
@@ -361,7 +362,7 @@ export const MyAppointmentsPage = () => {
                 <div className="flex flex-col sm:items-end justify-between gap-3 border-t sm:border-t-0 pt-3 sm:pt-0 border-slate-100 flex-shrink-0">
                   <div className="flex items-center justify-between sm:justify-end gap-3 w-full">
                     <span className="text-sm font-extrabold text-slate-900">
-                      ₹{service?.price || 500}
+                      {formatFee(apt.amount ?? resolveEffectiveFee(provider, service))}
                     </span>
 
                     {provider?.id || provider?._id ? (

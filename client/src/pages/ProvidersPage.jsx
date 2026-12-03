@@ -18,6 +18,7 @@ import LoadingState from '../components/common/LoadingState';
 import ErrorState from '../components/common/ErrorState';
 import EmptyState from '../components/common/EmptyState';
 import { getProviders } from '../services/api';
+import { formatFee, resolveEffectiveFee } from '../utils/pricing';
 
 export const ProvidersPage = () => {
   const [searchParams, setSearchParams] = useSearchParams();
@@ -283,6 +284,11 @@ export const ProvidersPage = () => {
                     <Award className="w-3.5 h-3.5 text-slate-400 mr-1" />
                     {provider.experienceYears}+ years
                   </span>
+                  {resolveEffectiveFee(provider, provider.serviceIds?.[0]) && (
+                    <span className="font-bold text-slate-900 ml-auto">
+                      {formatFee(resolveEffectiveFee(provider, provider.serviceIds?.[0]))}
+                    </span>
+                  )}
                 </div>
 
                 {/* Services List Preview */}

@@ -1,7 +1,8 @@
-const { Appointment, Provider, User, Service, Availability } = require('../models');
+const { Appointment, Provider, User, Service, Availability, Notification, RefreshToken } = require('../models');
 const ApiResponse = require('../utils/apiResponse');
 const asyncHandler = require('../utils/asyncHandler');
 const { timeToMinutes } = require('../services/slotService');
+const { generateDefaultConsultationFee, isValidConsultationFee } = require('../utils/feeUtils');
 
 /**
  * @route   GET /api/admin/overview
@@ -20,6 +21,7 @@ const getAdminOverview = asyncHandler(async (req, res) => {
     todayAppointments,
     activeProviders,
     totalProviders,
+    pendingDoctorRequests,
     registeredPatients,
     totalServices,
     appointmentsByStatus
@@ -30,6 +32,7 @@ const getAdminOverview = asyncHandler(async (req, res) => {
     }),
     Provider.countDocuments({ status: 'ACTIVE' }),
     Provider.countDocuments(),
+    Provider.countDocuments({ approvalStatus: 'PENDING' }),
     User.countDocuments({ role: 'PATIENT' }),
     Service.countDocuments(),
     Appointment.aggregate([
@@ -58,6 +61,7 @@ const getAdminOverview = asyncHandler(async (req, res) => {
         todayAppointments,
         activeProviders,
         totalProviders,
+        pendingDoctorRequests,
         registeredPatients,
         totalServices
       },
@@ -180,6 +184,7 @@ const updateAdminAppointmentStatus = asyncHandler(async (req, res) => {
           userEmail: updated.userId.email,
           patientName: updated.userId.name || 'Patient',
           doctorName: updated.providerId?.name || 'Doctor',
+          serviceName: updated.serviceId?.name || 'Clinical Consultation',
           appointmentDate: updated.appointmentDate,
           time: `${updated.startTime} – ${updated.endTime}`,
           bookingId: updated.appointmentId || updated._id.toString()
@@ -268,6 +273,7 @@ const createAdminProvider = asyncHandler(async (req, res) => {
     location,
     serviceIds,
     consultationDuration,
+    consultationFee,
     status
   } = req.body || {};
 
@@ -286,6 +292,13 @@ const createAdminProvider = asyncHandler(async (req, res) => {
     return ApiResponse.error(res, 'A provider with this email address already exists.', 409);
   }
 
+  const hasExplicitFee =
+    consultationFee !== undefined && consultationFee !== null && String(consultationFee).trim() !== '';
+  const parsedFee = hasExplicitFee ? Number(consultationFee) : null;
+  if (hasExplicitFee && !isValidConsultationFee(parsedFee)) {
+    return ApiResponse.error(res, 'Consultation fee must be a valid amount greater than ₹1.', 400);
+  }
+
   // Create Provider doc
   const provider = await Provider.create({
     name: name.trim(),
@@ -298,7 +311,9 @@ const createAdminProvider = asyncHandler(async (req, res) => {
     location: location.trim(),
     serviceIds: Array.isArray(serviceIds) ? serviceIds : [],
     consultationDuration: parseInt(consultationDuration, 10) || 30,
-    status: status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE'
+    consultationFee: isValidConsultationFee(parsedFee) ? Math.round(parsedFee) : generateDefaultConsultationFee(),
+    status: status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE',
+    approvalStatus: 'APPROVED'
   });
 
   // Ensure linked User account exists for provider login
@@ -335,6 +350,14 @@ const updateAdminProvider = asyncHandler(async (req, res) => {
     return ApiResponse.error(res, 'Provider not found', 404);
   }
 
+  if (updates.consultationFee !== undefined) {
+    const parsedFee = Number(updates.consultationFee);
+    if (!isValidConsultationFee(parsedFee)) {
+      return ApiResponse.error(res, 'Consultation fee must be a valid amount greater than ₹1.', 400);
+    }
+    updates.consultationFee = Math.round(parsedFee);
+  }
+
   const allowedFields = [
     'name',
     'phone',
@@ -345,6 +368,7 @@ const updateAdminProvider = asyncHandler(async (req, res) => {
     'location',
     'serviceIds',
     'consultationDuration',
+    'consultationFee',
     'status'
   ];
 
@@ -437,16 +461,19 @@ const createAdminService = asyncHandler(async (req, res) => {
   }
 
   const numericPrice = parseFloat(price);
-  if (isNaN(numericPrice) || numericPrice < 0) {
-    return ApiResponse.error(res, 'Price must be a valid non-negative number.', 400);
+  if (isNaN(numericPrice) || numericPrice <= 1) {
+    return ApiResponse.error(res, 'Price must be a valid amount greater than ₹1.', 400);
   }
 
+  const roundedPrice = Math.round(numericPrice * 100) / 100;
   const service = await Service.create({
     name: name.trim(),
     description: (description || '').trim(),
     category: category.trim(),
     durationMinutes: duration,
-    price: numericPrice,
+    price: roundedPrice,
+    priceInPaise: Math.round(roundedPrice * 100),
+    currency: 'INR',
     status: status === 'INACTIVE' ? 'INACTIVE' : 'ACTIVE'
   });
 
@@ -476,11 +503,22 @@ const updateAdminService = asyncHandler(async (req, res) => {
   }
 
   if (updates.price !== undefined) {
-    const p = parseFloat(updates.price);
-    if (isNaN(p) || p < 0) {
-      return ApiResponse.error(res, 'Price must be a valid non-negative number.', 400);
+    const numericPrice = parseFloat(updates.price);
+    if (isNaN(numericPrice) || numericPrice <= 1) {
+      return ApiResponse.error(res, 'Price must be a valid amount greater than ₹1.', 400);
     }
-    service.price = p;
+    const roundedPrice = Math.round(numericPrice * 100) / 100;
+    service.price = roundedPrice;
+    service.priceInPaise = Math.round(roundedPrice * 100);
+  }
+  service.currency = 'INR';
+
+  if (updates.consultationFee !== undefined) {
+    const parsedFee = Number(updates.consultationFee);
+    if (!isValidConsultationFee(parsedFee)) {
+      return ApiResponse.error(res, 'Consultation fee must be a valid amount greater than ₹1.', 400);
+    }
+    updates.consultationFee = Math.round(parsedFee);
   }
 
   const allowedFields = ['name', 'description', 'category', 'status'];
@@ -718,6 +756,228 @@ const updateAdminUser = asyncHandler(async (req, res) => {
   return ApiResponse.success(res, { user: updated }, 'User updated successfully');
 });
 
+/**
+ * @route   GET /api/admin/doctor-requests
+ * @desc    List doctor registration/approval requests and status
+ * @access  Private (ADMIN only)
+ */
+const getDoctorRequests = asyncHandler(async (req, res) => {
+  const { status = 'ALL', search } = req.query;
+  const query = {};
+
+  if (status && status.toUpperCase() !== 'ALL') {
+    query.approvalStatus = status.toUpperCase();
+  }
+
+  if (search && search.trim()) {
+    const regex = new RegExp(search.trim(), 'i');
+    query.$or = [
+      { name: regex },
+      { email: regex },
+      { specialty: regex },
+      { qualification: regex }
+    ];
+  }
+
+  const requests = await Provider.find(query)
+    .populate('serviceIds', 'name category')
+    .sort({ createdAt: -1 })
+    .lean();
+
+  const counts = {
+    PENDING: await Provider.countDocuments({ approvalStatus: 'PENDING' }),
+    APPROVED: await Provider.countDocuments({ approvalStatus: 'APPROVED' }),
+    REJECTED: await Provider.countDocuments({ approvalStatus: 'REJECTED' }),
+    SUSPENDED: await Provider.countDocuments({ approvalStatus: 'SUSPENDED' })
+  };
+
+  return ApiResponse.success(
+    res,
+    { requests, counts },
+    'Doctor requests retrieved successfully'
+  );
+});
+
+/**
+ * Helper to synchronize approval state across Provider, User, and RefreshTokens
+ */
+const syncDoctorApprovalState = async ({
+  providerId,
+  adminId,
+  approvalStatus,
+  providerStatus,
+  rejectionReason = '',
+  revokeSessions = false,
+  notificationTitle = '',
+  notificationMessage = ''
+}) => {
+  const provider = await Provider.findById(providerId);
+  if (!provider) {
+    return null;
+  }
+
+  provider.approvalStatus = approvalStatus;
+  provider.status = providerStatus;
+  provider.rejectionReason = rejectionReason;
+  if (approvalStatus === 'APPROVED') {
+    provider.approvedAt = new Date();
+    provider.approvedBy = adminId;
+  }
+  await provider.save();
+
+  const user = await User.findOne({ email: provider.email });
+  if (user) {
+    user.approvalStatus = approvalStatus;
+    user.rejectionReason = rejectionReason;
+    if (approvalStatus === 'APPROVED') {
+      user.approvedAt = new Date();
+      user.approvedBy = adminId;
+    }
+    await user.save();
+
+    if (revokeSessions) {
+      await RefreshToken.updateMany(
+        { userId: user._id, revokedAt: null },
+        { $set: { revokedAt: new Date(), revokedReason: 'USER_INACTIVE' } }
+      );
+    }
+
+    if (notificationTitle && notificationMessage) {
+      await Notification.create({
+        userId: user._id,
+        type: 'SYSTEM_ALERT',
+        title: notificationTitle,
+        message: notificationMessage,
+        read: false
+      }).catch(() => {});
+    }
+  }
+
+  return provider;
+};
+
+/**
+ * @route   PATCH /api/admin/doctor-requests/:id/approve
+ * @desc    Approve a pending doctor registration request
+ * @access  Private (ADMIN only)
+ */
+const approveDoctorRequest = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const provider = await syncDoctorApprovalState({
+    providerId: id,
+    adminId: req.user.id,
+    approvalStatus: 'APPROVED',
+    providerStatus: 'ACTIVE',
+    rejectionReason: '',
+    revokeSessions: false,
+    notificationTitle: 'Doctor Account Approved',
+    notificationMessage:
+      'Congratulations! Your AppointEase Doctor Portal application has been approved. You can now sign in and manage your schedule.'
+  });
+
+  if (!provider) {
+    return ApiResponse.error(res, 'Doctor application not found.', 404);
+  }
+
+  return ApiResponse.success(
+    res,
+    { provider },
+    `Doctor '${provider.name}' has been approved and activated.`
+  );
+});
+
+/**
+ * @route   PATCH /api/admin/doctor-requests/:id/reject
+ * @desc    Reject a pending doctor registration request
+ * @access  Private (ADMIN only)
+ */
+const rejectDoctorRequest = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const reason = (req.body?.reason || req.body?.rejectionReason || 'Application did not meet verification requirements.').trim();
+
+  const provider = await syncDoctorApprovalState({
+    providerId: id,
+    adminId: req.user.id,
+    approvalStatus: 'REJECTED',
+    providerStatus: 'INACTIVE',
+    rejectionReason: reason,
+    revokeSessions: true,
+    notificationTitle: 'Doctor Application Rejected',
+    notificationMessage: `Your doctor registration was rejected: ${reason}`
+  });
+
+  if (!provider) {
+    return ApiResponse.error(res, 'Doctor application not found.', 404);
+  }
+
+  return ApiResponse.success(
+    res,
+    { provider },
+    `Doctor '${provider.name}' application has been rejected.`
+  );
+});
+
+/**
+ * @route   PATCH /api/admin/doctor-requests/:id/suspend
+ * @desc    Suspend an approved doctor account and revoke active sessions
+ * @access  Private (ADMIN only)
+ */
+const suspendDoctorAccount = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+  const reason = (req.body?.reason || 'Account suspended by administrator.').trim();
+
+  const provider = await syncDoctorApprovalState({
+    providerId: id,
+    adminId: req.user.id,
+    approvalStatus: 'SUSPENDED',
+    providerStatus: 'INACTIVE',
+    rejectionReason: reason,
+    revokeSessions: true,
+    notificationTitle: 'Doctor Account Suspended',
+    notificationMessage: `Your Doctor Portal access has been suspended: ${reason}`
+  });
+
+  if (!provider) {
+    return ApiResponse.error(res, 'Doctor profile not found.', 404);
+  }
+
+  return ApiResponse.success(
+    res,
+    { provider },
+    `Doctor '${provider.name}' has been suspended.`
+  );
+});
+
+/**
+ * @route   PATCH /api/admin/doctor-requests/:id/reactivate
+ * @desc    Reactivate a suspended or rejected doctor account
+ * @access  Private (ADMIN only)
+ */
+const reactivateDoctorAccount = asyncHandler(async (req, res) => {
+  const { id } = req.params;
+
+  const provider = await syncDoctorApprovalState({
+    providerId: id,
+    adminId: req.user.id,
+    approvalStatus: 'APPROVED',
+    providerStatus: 'ACTIVE',
+    rejectionReason: '',
+    revokeSessions: false,
+    notificationTitle: 'Doctor Account Reactivated',
+    notificationMessage: 'Your AppointEase Doctor Portal access has been reactivated.'
+  });
+
+  if (!provider) {
+    return ApiResponse.error(res, 'Doctor profile not found.', 404);
+  }
+
+  return ApiResponse.success(
+    res,
+    { provider },
+    `Doctor '${provider.name}' has been reactivated.`
+  );
+});
+
 module.exports = {
   getAdminOverview,
   getAdminAppointments,
@@ -725,6 +985,11 @@ module.exports = {
   getAdminProviders,
   createAdminProvider,
   updateAdminProvider,
+  getDoctorRequests,
+  approveDoctorRequest,
+  rejectDoctorRequest,
+  suspendDoctorAccount,
+  reactivateDoctorAccount,
   getAdminServices,
   createAdminService,
   updateAdminService,

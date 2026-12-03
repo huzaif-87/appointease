@@ -1,12 +1,98 @@
 import axios from 'axios';
 
+const API_BASE_URL = import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '/api';
+
 const api = axios.create({
-  baseURL: import.meta.env.VITE_API_BASE_URL || import.meta.env.VITE_API_URL || '/api',
+  baseURL: API_BASE_URL,
   timeout: 10000,
+  withCredentials: true,
   headers: {
     'Content-Type': 'application/json',
   },
 });
+
+let refreshPromise = null;
+
+const buildCustomError = (error) => {
+  const isNetworkError = !error?.response && Boolean(error?.message);
+  const status = error?.response?.status;
+  let message = error?.response?.data?.message || error?.message || 'An unexpected error occurred';
+
+  if (status === 429) {
+    message = "You're making requests a little too quickly. Please wait a moment and try again.";
+  }
+
+  return {
+    message,
+    statusCode: status || (isNetworkError ? 0 : 500),
+    errorCode:
+      error?.response?.data?.errorCode ||
+      (isNetworkError ? 'NETWORK_ERROR' : status === 429 ? 'RATE_LIMITED' : null),
+    isNetworkError,
+    errors: error?.response?.data?.errors || null,
+    raw: error
+  };
+};
+
+const clearAuthAndRedirect = () => {
+  const priorRole = (localStorage.getItem('appointease_role') || '').toUpperCase();
+  localStorage.removeItem('appointease_token');
+  localStorage.removeItem('appointease_role');
+  localStorage.removeItem('appointease_user');
+
+  if (typeof window !== 'undefined') {
+    const path = window.location.pathname;
+    const authRoutes = [
+      '/login',
+      '/provider/login',
+      '/admin/login',
+      '/register',
+      '/forgot-password',
+      '/reset-password',
+      '/verify-email'
+    ];
+    const isAuthRoute = authRoutes.some((p) => path === p || path.startsWith(p + '/'));
+
+    if (!isAuthRoute) {
+      const redirectQuery = encodeURIComponent(path + window.location.search);
+      if (path.startsWith('/admin') || priorRole === 'ADMIN') {
+        window.location.href = `/admin/login?redirect=${redirectQuery}`;
+      } else if (path.startsWith('/provider') || priorRole === 'PROVIDER') {
+        window.location.href = `/provider/login?redirect=${redirectQuery}`;
+      } else {
+        const publicRoutes = ['/', '/services', '/providers'];
+        const isPublicCatalog = publicRoutes.some((p) => (p === '/' ? path === '/' : path.startsWith(p)));
+        if (!isPublicCatalog) {
+          window.location.href = `/login?redirect=${redirectQuery}`;
+        }
+      }
+    }
+  }
+};
+
+const requestAccessTokenRefresh = async () => {
+  if (!refreshPromise) {
+    refreshPromise = axios
+      .post(`${API_BASE_URL}/auth/refresh`, {}, { withCredentials: true, timeout: 10000 })
+      .then((res) => {
+        const payload = res.data?.data || res.data;
+        const newToken = payload?.token;
+        if (!newToken) {
+          throw new Error('Refresh endpoint did not return an access token');
+        }
+        localStorage.setItem('appointease_token', newToken);
+        if (payload?.user) {
+          localStorage.setItem('appointease_role', payload.user.role);
+          localStorage.setItem('appointease_user', JSON.stringify(payload.user));
+        }
+        return newToken;
+      })
+      .finally(() => {
+        refreshPromise = null;
+      });
+  }
+  return refreshPromise;
+};
 
 // Request interceptor to attach JWT token if present in localStorage
 api.interceptors.request.use(
@@ -20,47 +106,42 @@ api.interceptors.request.use(
   (error) => Promise.reject(error)
 );
 
-// Response interceptor for centralized error extraction & session management
+// Response interceptor for centralized error extraction, token refresh & session management
 api.interceptors.response.use(
   (response) => response,
-  (error) => {
-    const isNetworkError = !error.response && Boolean(error.message);
-    const status = error.response?.status;
-    let message = error.response?.data?.message || error.message || 'An unexpected error occurred';
+  async (error) => {
+    const originalRequest = error?.config;
+    const status = error?.response?.status;
+    const requestUrl = originalRequest?.url || '';
+    const isAuthEndpoint = [
+      '/auth/login',
+      '/auth/register',
+      '/auth/refresh',
+      '/auth/logout',
+      '/auth/forgot-password',
+      '/auth/reset-password'
+    ].some((ep) => requestUrl.includes(ep));
 
-    // 1. Map 429 Rate Limit to compassionate user copy
-    if (status === 429) {
-      message = "You're making requests a little too quickly. Please wait a moment and try again.";
-    }
-
-    // 2. On 401: Clear stale credentials & redirect if attempting private access
-    if (status === 401) {
-      localStorage.removeItem('appointease_token');
-      localStorage.removeItem('appointease_role');
-      localStorage.removeItem('appointease_user');
-
-      if (typeof window !== 'undefined') {
-        const path = window.location.pathname;
-        const publicRoutes = ['/', '/login', '/register', '/services', '/providers'];
-        const isPublic = publicRoutes.some((p) => (p === '/' ? path === '/' : path.startsWith(p)));
-        if (!isPublic && !path.startsWith('/login') && !path.startsWith('/register')) {
-          const redirectQuery = encodeURIComponent(path + window.location.search);
-          window.location.href = `/login?redirect=${redirectQuery}`;
-        }
+    // Only attempt silent refresh on 401 for non-auth endpoints that haven't already retried
+    if (status === 401 && originalRequest && !originalRequest._retry && !isAuthEndpoint) {
+      originalRequest._retry = true;
+      try {
+        const newToken = await requestAccessTokenRefresh();
+        originalRequest.headers = originalRequest.headers || {};
+        originalRequest.headers.Authorization = `Bearer ${newToken}`;
+        return api(originalRequest);
+      } catch (refreshError) {
+        clearAuthAndRedirect();
+        return Promise.reject(buildCustomError(refreshError));
       }
     }
 
-    const customError = {
-      message,
-      statusCode: status || (isNetworkError ? 0 : 500),
-      errorCode:
-        error.response?.data?.errorCode ||
-        (isNetworkError ? 'NETWORK_ERROR' : status === 429 ? 'RATE_LIMITED' : null),
-      isNetworkError,
-      errors: error.response?.data?.errors || null,
-      raw: error
-    };
-    return Promise.reject(customError);
+    // If a retried request still returns 401, clear auth and redirect
+    if (status === 401 && originalRequest?._retry) {
+      clearAuthAndRedirect();
+    }
+
+    return Promise.reject(buildCustomError(error));
   }
 );
 
@@ -75,6 +156,8 @@ export const register = async (userData) => {
   return response.data;
 };
 
+export const refreshSession = () => requestAccessTokenRefresh();
+
 export const getMe = async () => {
   const response = await api.get('/auth/me');
   return response.data;
@@ -85,11 +168,50 @@ export const getProfile = async () => {
   return response.data;
 };
 
-export const logout = () => {
+export const logout = async () => {
+  const role = (localStorage.getItem('appointease_role') || '').toUpperCase();
+  try {
+    await api.post('/auth/logout');
+  } catch {
+    // Proceed with local cleanup even if backend is unreachable
+  }
   localStorage.removeItem('appointease_token');
   localStorage.removeItem('appointease_role');
   localStorage.removeItem('appointease_user');
-  window.location.href = '/login';
+
+  if (typeof window !== 'undefined') {
+    const path = window.location.pathname;
+    if (path.startsWith('/admin') || role === 'ADMIN') {
+      window.location.href = '/admin/login';
+    } else if (path.startsWith('/provider') || role === 'PROVIDER') {
+      window.location.href = '/provider/login';
+    } else {
+      window.location.href = '/login';
+    }
+  }
+};
+
+export const logoutAll = async () => {
+  const role = (localStorage.getItem('appointease_role') || '').toUpperCase();
+  try {
+    await api.post('/auth/logout-all');
+  } catch {
+    // Proceed with local cleanup
+  }
+  localStorage.removeItem('appointease_token');
+  localStorage.removeItem('appointease_role');
+  localStorage.removeItem('appointease_user');
+
+  if (typeof window !== 'undefined') {
+    const path = window.location.pathname;
+    if (path.startsWith('/admin') || role === 'ADMIN') {
+      window.location.href = '/admin/login';
+    } else if (path.startsWith('/provider') || role === 'PROVIDER') {
+      window.location.href = '/provider/login';
+    } else {
+      window.location.href = '/login';
+    }
+  }
 };
 
 // API Service functions
@@ -301,6 +423,42 @@ export const markNotificationAsRead = async (id) => {
 
 export const markAllNotificationsAsRead = async () => {
   const response = await api.patch('/notifications/read-all');
+  return response.data;
+};
+
+// Doctor Registration & Approval APIs
+export const registerDoctor = async (doctorData) => {
+  const response = await api.post('/auth/doctor/register', doctorData);
+  return response.data;
+};
+
+export const resubmitDoctorApplication = async (doctorData) => {
+  const response = await api.post('/auth/doctor/resubmit', doctorData);
+  return response.data;
+};
+
+export const getAdminDoctorRequests = async (params = {}) => {
+  const response = await api.get('/admin/doctor-requests', { params });
+  return response.data;
+};
+
+export const approveDoctorRequest = async (id) => {
+  const response = await api.patch(`/admin/doctor-requests/${id}/approve`);
+  return response.data;
+};
+
+export const rejectDoctorRequest = async (id, reason = '') => {
+  const response = await api.patch(`/admin/doctor-requests/${id}/reject`, { reason });
+  return response.data;
+};
+
+export const suspendDoctorAccount = async (id, reason = '') => {
+  const response = await api.patch(`/admin/doctor-requests/${id}/suspend`, { reason });
+  return response.data;
+};
+
+export const reactivateDoctorAccount = async (id) => {
+  const response = await api.patch(`/admin/doctor-requests/${id}/reactivate`);
   return response.data;
 };
 

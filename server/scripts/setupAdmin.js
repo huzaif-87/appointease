@@ -1,32 +1,29 @@
 require('dotenv').config();
 const readline = require('readline');
 const mongoose = require('mongoose');
-const bcrypt = require('bcryptjs');
 const { connectDB } = require('../src/config/db');
 const { User } = require('../src/models');
 
-const ADMIN_EMAIL = 'sharukshaik631@gmail.com';
+const DEFAULT_ADMIN_EMAIL = 'sharukshaik631@gmail.com';
 
-const promptPassword = () => {
+/**
+ * Prompt operator for a value via stdin if not provided in environment
+ */
+const promptInput = (promptText, isSecret = false) => {
   return new Promise((resolve) => {
-    if (process.env.ADMIN_PASSWORD) {
-      return resolve(process.env.ADMIN_PASSWORD.trim());
-    }
-
     const rl = readline.createInterface({
       input: process.stdin,
       output: process.stdout
     });
 
-    // Masked / muted input for password entry
-    process.stdout.write('Enter secure password for admin account (sharukshaik631@gmail.com): ');
-    let pass = '';
-    
-    if (process.stdin.isTTY) {
+    process.stdout.write(promptText);
+    let buffer = '';
+
+    if (isSecret && process.stdin.isTTY) {
       process.stdin.setRawMode(true);
       process.stdin.resume();
       process.stdin.on('data', function handler(char) {
-        char = char + '';
+        char = String(char);
         switch (char) {
           case '\n':
           case '\r':
@@ -34,15 +31,15 @@ const promptPassword = () => {
             process.stdin.setRawMode(false);
             process.stdin.pause();
             process.stdin.removeListener('data', handler);
-            console.log('\n[Secure Input] Password received.');
+            console.log('\n[Secure Input] Password accepted.');
             rl.close();
-            resolve(pass.trim());
+            resolve(buffer.trim());
             break;
           case '\u0003':
             process.exit(1);
             break;
           default:
-            pass += char;
+            buffer += char;
             break;
         }
       });
@@ -55,47 +52,149 @@ const promptPassword = () => {
   });
 };
 
+/**
+ * Idempotent initial-admin bootstrap helper.
+ * Creates the initial ADMIN account ONLY if it does not already exist.
+ * Never overwrites an existing administrator's password.
+ */
+const ensureInitialAdmin = async () => {
+  const adminEmail = (process.env.ADMIN_EMAIL || DEFAULT_ADMIN_EMAIL).trim().toLowerCase();
+  const initialPassword = (process.env.ADMIN_INITIAL_PASSWORD || process.env.ADMIN_PASSWORD || '').trim();
+  const adminName = (process.env.ADMIN_NAME || 'Sharuk Shaik').trim();
+
+  if (!adminEmail || !initialPassword || initialPassword.length < 6) {
+    return { skipped: true, reason: 'ADMIN_INITIAL_PASSWORD_NOT_SET' };
+  }
+
+  const existing = await User.findOne({ email: adminEmail }).select('_id role').lean();
+  if (existing) {
+    // Never overwrite existing admin password or auto-promote an existing non-admin user
+    return { skipped: true, reason: 'ALREADY_EXISTS', role: existing.role };
+  }
+
+  await User.create({
+    name: adminName,
+    email: adminEmail,
+    password: initialPassword,
+    role: 'ADMIN',
+    approvalStatus: 'APPROVED',
+    phone: process.env.ADMIN_PHONE || '9876543210'
+  });
+
+  console.log(`[Bootstrap] Initial administrator account created for ${adminEmail}.`);
+  return { created: true, email: adminEmail };
+};
+
 const setupAdmin = async () => {
   try {
-    const rawPassword = await promptPassword();
-    if (!rawPassword || rawPassword.length < 6) {
-      console.error('[Error] Password must be at least 6 characters long.');
+    console.log('========================================================');
+    console.log('  AppointEase — Secure Administrator Account Setup     ');
+    console.log('========================================================\n');
+
+    const forceReset =
+      process.argv.includes('--reset-password') || process.env.ADMIN_FORCE_RESET === 'true';
+
+    // 1. Resolve Admin Email
+    let adminEmail = (process.env.ADMIN_EMAIL || '').trim().toLowerCase();
+    if (!adminEmail && process.stdin.isTTY) {
+      const entered = (
+        await promptInput(`Enter Administrator Email Address [${DEFAULT_ADMIN_EMAIL}]: `)
+      )
+        .trim()
+        .toLowerCase();
+      adminEmail = entered || DEFAULT_ADMIN_EMAIL;
+    } else if (!adminEmail) {
+      adminEmail = DEFAULT_ADMIN_EMAIL;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!adminEmail || !emailRegex.test(adminEmail)) {
+      console.error('[Error] Invalid administrator email format.');
       process.exit(1);
     }
 
+    // 2. Connect to Database
     await connectDB();
 
-    let user = await User.findOne({ email: ADMIN_EMAIL });
+    // 3. Check for existing account first (idempotency)
+    let user = await User.findOne({ email: adminEmail });
     if (user) {
-      user.password = rawPassword;
-      user.role = 'ADMIN';
-      if (!user.name) user.name = 'Sharuk Shaik';
-      await user.save();
-      console.log(`[Success] Existing user '${ADMIN_EMAIL}' updated to role 'ADMIN' with secure bcrypt hash.`);
-    } else {
-      user = await User.create({
-        name: 'Sharuk Shaik',
-        email: ADMIN_EMAIL,
-        password: rawPassword,
-        role: 'ADMIN',
-        phone: '+91 98110 09999'
-      });
-      console.log(`[Success] New ADMIN account '${ADMIN_EMAIL}' created with role 'ADMIN' and secure bcrypt hash.`);
+      if (user.role === 'ADMIN' && !forceReset) {
+        console.log(
+          `[Info] Administrator account '${adminEmail}' already exists. Password was NOT overwritten (pass --reset-password to rotate).`
+        );
+        await mongoose.connection.close();
+        process.exit(0);
+      }
+
+      if (user.role !== 'ADMIN') {
+        const allowPromotion = process.env.FORCE_ADMIN_PROMOTION === 'true';
+        if (!allowPromotion) {
+          console.error(
+            `[Security Block] Account '${adminEmail}' exists with role '${user.role}'. Automatic promotion is disabled. Set FORCE_ADMIN_PROMOTION=true only if explicitly intended.`
+          );
+          await mongoose.connection.close();
+          process.exit(1);
+        }
+      }
     }
 
-    // Verify password verification works
-    const isMatch = await bcrypt.compare(rawPassword, user.password);
-    if (!isMatch) {
-      throw new Error('Hash verification check failed.');
+    // 4. Resolve Admin Password
+    let adminPassword = (process.env.ADMIN_PASSWORD || process.env.ADMIN_INITIAL_PASSWORD || '').trim();
+    if (!adminPassword) {
+      adminPassword = await promptInput(
+        `Enter secure password for ${adminEmail} (min 6 chars): `,
+        true
+      );
     }
-    console.log('[Verification] Bcrypt hash verification passed: Password matches.');
+
+    if (!adminPassword || adminPassword.length < 6) {
+      console.error('[Error] Administrator password must be at least 6 characters long.');
+      await mongoose.connection.close();
+      process.exit(1);
+    }
+
+    const adminName = (process.env.ADMIN_NAME || 'Sharuk Shaik').trim();
+
+    if (user) {
+      user.password = adminPassword;
+      user.role = 'ADMIN';
+      user.approvalStatus = 'APPROVED';
+      if (!user.name) user.name = adminName;
+      await user.save();
+      console.log(`[Success] Administrator '${adminEmail}' credentials updated with fresh bcrypt hash.`);
+    } else {
+      user = await User.create({
+        name: adminName,
+        email: adminEmail,
+        password: adminPassword,
+        role: 'ADMIN',
+        approvalStatus: 'APPROVED',
+        phone: process.env.ADMIN_PHONE || '9876543210'
+      });
+      console.log(`[Success] New ADMIN account '${adminEmail}' created with secure bcrypt hash.`);
+    }
+
+    // 5. Verify bcrypt comparison works
+    const isMatch = await user.comparePassword(adminPassword);
+    if (!isMatch) {
+      throw new Error('Verification check failed: Bcrypt hash does not match input password.');
+    }
+    console.log('[Verification] Bcrypt cryptographic authentication verification PASSED.');
 
     await mongoose.connection.close();
     process.exit(0);
   } catch (err) {
     console.error('[Error] Failed to setup admin account:', err.message);
+    if (mongoose.connection.readyState !== 0) {
+      await mongoose.connection.close();
+    }
     process.exit(1);
   }
 };
 
-setupAdmin();
+if (require.main === module) {
+  setupAdmin();
+}
+
+module.exports = { setupAdmin, ensureInitialAdmin, DEFAULT_ADMIN_EMAIL };

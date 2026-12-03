@@ -9,7 +9,8 @@ const {
   APP_TIMEZONE,
   MIN_BOOKING_BUFFER_MINUTES
 } = require('./slotService');
-const { parseSchedulingIntentWithGemini } = require('./geminiService');
+const { parseSchedulingIntentWithOpenRouter } = require('./openRouterService');
+const { resolveEffectiveConsultationFee } = require('../utils/feeUtils');
 
 /**
  * Standard Structured Constraints Schema
@@ -83,6 +84,9 @@ const parseSchedulingIntentWithRules = (query) => {
   const todayDate = new Date(Date.UTC(currY, currM - 1, currD));
 
   // 1. Date range resolution
+  const currentDayOfWeek = todayDate.getUTCDay(); // 0 = Sun, 1 = Mon ...
+  const dayMap = { sunday: 0, monday: 1, tuesday: 2, wednesday: 3, thursday: 4, friday: 5, saturday: 6 };
+
   if (lower.includes('today')) {
     constraints.dateFrom = currentDateStr;
     constraints.dateTo = currentDateStr;
@@ -93,6 +97,16 @@ const parseSchedulingIntentWithRules = (query) => {
     constraints.dateFrom = tmrwStr;
     constraints.dateTo = tmrwStr;
     constraints.sortPreference = 'EARLIEST';
+  } else if (lower.includes('weekend')) {
+    // Current or upcoming weekend (Saturday & Sunday)
+    const daysUntilSat = (6 - currentDayOfWeek + 7) % 7;
+    const satObj = new Date(todayDate);
+    satObj.setUTCDate(todayDate.getUTCDate() + (daysUntilSat === 0 && currentDayOfWeek === 0 ? 6 : daysUntilSat));
+    const sunObj = new Date(satObj);
+    sunObj.setUTCDate(satObj.getUTCDate() + 1);
+    constraints.dateFrom = satObj.toISOString().split('T')[0];
+    constraints.dateTo = sunObj.toISOString().split('T')[0];
+    constraints.preferredDays = ['Saturday', 'Sunday'];
   } else if (lower.includes('this week') || lower.includes('upcoming week')) {
     // Current date until end of upcoming 7-day window
     const weekEnd = new Date(todayDate);
@@ -107,11 +121,33 @@ const parseSchedulingIntentWithRules = (query) => {
     constraints.dateFrom = nextWeekStart.toISOString().split('T')[0];
     constraints.dateTo = nextWeekEnd.toISOString().split('T')[0];
   } else {
-    // Default search window: today through next 7 days
-    const defaultEnd = new Date(todayDate);
-    defaultEnd.setUTCDate(defaultEnd.getUTCDate() + 7);
-    constraints.dateFrom = currentDateStr;
-    constraints.dateTo = defaultEnd.toISOString().split('T')[0];
+    // Check specific day of week (e.g. "on Friday", "next Monday")
+    let matchedDay = false;
+    for (const [dayName, dayIndex] of Object.entries(dayMap)) {
+      if (lower.includes(dayName)) {
+        const isNext = lower.includes(`next ${dayName}`) || (lower.includes('next') && lower.indexOf('next') < lower.indexOf(dayName));
+        let daysAhead = (dayIndex - currentDayOfWeek + 7) % 7;
+        if (daysAhead === 0 && !lower.includes('today')) daysAhead = 7;
+        if (isNext && daysAhead < 7) daysAhead += 7;
+
+        const targetDateObj = new Date(todayDate);
+        targetDateObj.setUTCDate(todayDate.getUTCDate() + daysAhead);
+        const targetDateStr = targetDateObj.toISOString().split('T')[0];
+        constraints.dateFrom = targetDateStr;
+        constraints.dateTo = targetDateStr;
+        constraints.preferredDays = [dayName.charAt(0).toUpperCase() + dayName.slice(1)];
+        matchedDay = true;
+        break;
+      }
+    }
+
+    if (!matchedDay) {
+      // Default search window: today through next 7 days
+      const defaultEnd = new Date(todayDate);
+      defaultEnd.setUTCDate(defaultEnd.getUTCDate() + 7);
+      constraints.dateFrom = currentDateStr;
+      constraints.dateTo = defaultEnd.toISOString().split('T')[0];
+    }
   }
 
   // 2. Specialty extraction from clinical catalog
@@ -136,19 +172,21 @@ const parseSchedulingIntentWithRules = (query) => {
     }
   }
 
-  // Common synonyms for specialties
+  // Common clinical synonyms and condition keywords
   if (!constraints.specialty) {
-    if (lower.includes('heart') || lower.includes('cardio')) constraints.specialty = 'Cardiology';
-    else if (lower.includes('skin') || lower.includes('derma')) constraints.specialty = 'Dermatology';
-    else if (lower.includes('bone') || lower.includes('joint') || lower.includes('ortho'))
+    if (lower.includes('heart') || lower.includes('cardio') || lower.includes('chest pain')) constraints.specialty = 'Cardiology';
+    else if (lower.includes('skin') || lower.includes('derma') || lower.includes('rash') || lower.includes('acne')) constraints.specialty = 'Dermatology';
+    else if (lower.includes('bone') || lower.includes('joint') || lower.includes('ortho') || lower.includes('fracture') || lower.includes('knee'))
       constraints.specialty = 'Orthopedics';
-    else if (lower.includes('child') || lower.includes('kid') || lower.includes('pediatric'))
+    else if (lower.includes('child') || lower.includes('kid') || lower.includes('baby') || lower.includes('pediatric'))
       constraints.specialty = 'Pediatrics';
-    else if (lower.includes('brain') || lower.includes('neuro')) constraints.specialty = 'Neurology';
-    else if (lower.includes('teeth') || lower.includes('tooth') || lower.includes('dental') || lower.includes('dentist'))
+    else if (lower.includes('brain') || lower.includes('neuro') || lower.includes('nerve') || lower.includes('headache')) constraints.specialty = 'Neurology';
+    else if (lower.includes('teeth') || lower.includes('tooth') || lower.includes('dental') || lower.includes('dentist') || lower.includes('cavity'))
       constraints.specialty = 'Dentistry';
-    else if (lower.includes('eye') || lower.includes('vision')) constraints.specialty = 'Ophthalmology';
-    else if (lower.includes('general') || lower.includes('physician') || lower.includes('doctor'))
+    else if (lower.includes('eye') || lower.includes('vision') || lower.includes('cataract') || lower.includes('ophthalm')) constraints.specialty = 'Ophthalmology';
+    else if (lower.includes('ear') || lower.includes('nose') || lower.includes('throat') || lower.includes('ent') || lower.includes('sinus'))
+      constraints.specialty = 'ENT';
+    else if (lower.includes('physician') || lower.includes('doctor') || lower.includes('general') || lower.includes('fever') || lower.includes('cough') || lower.includes('cold') || lower.includes('checkup'))
       constraints.specialty = 'General Medicine';
   }
 
@@ -164,23 +202,29 @@ const parseSchedulingIntentWithRules = (query) => {
     .replace(/\btwelve\b/g, '12');
 
   // 3. Time bounds extraction
-  // Range: "between 4–7 PM", "between 4 and 7 PM", "between 4 to 7 PM"
-  const rangeMatch = normalizedText.match(/between\s+(\d{1,2})(?::(\d{2}))?\s*(?:and|to|–|-)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i);
+  // Range: "between 10 AM and 1 PM", "between 4–7 PM", "between 4 and 7 PM", "between 4 to 7 PM"
+  const rangeMatch = normalizedText.match(
+    /between\s+(\d{1,2})(?::(\d{2}))?\s*(am|pm)?\s*(?:and|to|–|-)\s*(\d{1,2})(?::(\d{2}))?\s*(am|pm)?/i
+  );
   if (rangeMatch) {
     let startH = parseInt(rangeMatch[1], 10);
     const startM = rangeMatch[2] ? parseInt(rangeMatch[2], 10) : 0;
-    let endH = parseInt(rangeMatch[3], 10);
-    const endM = rangeMatch[4] ? parseInt(rangeMatch[4], 10) : 0;
-    const period = rangeMatch[5] ? rangeMatch[5].toLowerCase() : null;
+    const startPeriod = rangeMatch[3] ? rangeMatch[3].toLowerCase() : null;
+    let endH = parseInt(rangeMatch[4], 10);
+    const endM = rangeMatch[5] ? parseInt(rangeMatch[5], 10) : 0;
+    const endPeriod = rangeMatch[6] ? rangeMatch[6].toLowerCase() : null;
 
-    if (period === 'pm') {
-      if (startH < 12) startH += 12;
-      if (endH < 12) endH += 12;
-    } else if (period === 'am') {
-      if (startH === 12) startH = 0;
-      if (endH === 12) endH = 0;
-    } else {
-      // Heuristic: if start < 12 and end <= 8, clinic hours are typically 14:00 - 20:00
+    if (startPeriod === 'pm' && startH < 12) startH += 12;
+    if (startPeriod === 'am' && startH === 12) startH = 0;
+
+    if (endPeriod === 'pm' && endH < 12) endH += 12;
+    if (endPeriod === 'am' && endH === 12) endH = 0;
+
+    if (!startPeriod && endPeriod === 'pm') {
+      if (startH < 12 && startH <= endH) {
+        startH += 12;
+      }
+    } else if (!startPeriod && !endPeriod) {
       if (startH < 12 && endH <= 8 && startH < endH) {
         startH += 12;
         endH += 12;
@@ -410,14 +454,14 @@ const getSmartTimeRecommendations = async ({ query, patientId }) => {
     };
   }
 
-  // 2. Attempt AI extraction with dedicated Gemini Service, falling back gracefully to deterministic parser
+  // 2. Attempt AI extraction with OpenRouter Service, falling back gracefully to deterministic parser
   let rawInterpretation = null;
   let parserUsed = 'INTERNAL_FALLBACK';
-  const geminiResult = await parseSchedulingIntentWithGemini(query, serverContext);
-  if (geminiResult && geminiResult.success && geminiResult.constraints) {
-    rawInterpretation = geminiResult.constraints;
-    parserUsed = 'GEMINI';
-    console.log('[AI Recommendation] AI_PARSER=GEMINI');
+  const aiResult = await parseSchedulingIntentWithOpenRouter(query, serverContext);
+  if (aiResult && aiResult.success && aiResult.constraints) {
+    rawInterpretation = aiResult.constraints;
+    parserUsed = 'OPENROUTER';
+    console.log('[AI Recommendation] AI_PARSER=OPENROUTER');
   } else {
     rawInterpretation = parseSchedulingIntentWithRules(query);
     parserUsed = 'INTERNAL_FALLBACK';
@@ -439,8 +483,11 @@ const getSmartTimeRecommendations = async ({ query, patientId }) => {
     };
   }
 
-  // 4. Query Real Active Providers & Services from MongoDB
-  const providerFilter = { status: 'ACTIVE' };
+  // 4. Query Real Active & Approved Providers & Services from MongoDB
+  const providerFilter = {
+    status: 'ACTIVE',
+    approvalStatus: { $nin: ['PENDING', 'REJECTED', 'SUSPENDED'] }
+  };
   if (constraints.specialty) {
     providerFilter.specialty = new RegExp(constraints.specialty, 'i');
   }
@@ -449,9 +496,12 @@ const getSmartTimeRecommendations = async ({ query, patientId }) => {
     .populate('serviceIds')
     .lean();
 
-  // If no provider strictly matched specialty, fall back to all active providers
+  // If no provider strictly matched specialty, fall back to all active approved providers
   if (matchingProviders.length === 0) {
-    matchingProviders = await Provider.find({ status: 'ACTIVE' })
+    matchingProviders = await Provider.find({
+      status: 'ACTIVE',
+      approvalStatus: { $nin: ['PENDING', 'REJECTED', 'SUSPENDED'] }
+    })
       .populate('serviceIds')
       .lean();
   }
@@ -568,13 +618,17 @@ const getSmartTimeRecommendations = async ({ query, patientId }) => {
         dayOfWeek
       });
 
+      const effectiveFee = resolveEffectiveConsultationFee(provider, service);
+
       candidateRecommendations.push({
         score,
+        effectiveFee,
         provider: {
           id: provider._id,
           name: provider.name,
           specialty: provider.specialty,
-          location: provider.location
+          location: provider.location,
+          consultationFee: provider.consultationFee
         },
         service: {
           id: service._id,

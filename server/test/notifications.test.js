@@ -110,7 +110,13 @@ const runMilestone8Tests = async () => {
     
     const providerDoc = await Provider.findById(avail.providerId).populate('serviceIds');
     const serviceDoc = providerDoc.serviceIds[0];
-    const targetDate = '2026-09-28'; // Monday
+    // Find next matching Monday at least 3 days in the future
+    const futureDateObj = new Date();
+    futureDateObj.setDate(futureDateObj.getDate() + 3);
+    while (futureDateObj.getDay() !== 1) {
+      futureDateObj.setDate(futureDateObj.getDate() + 1);
+    }
+    const targetDate = futureDateObj.toISOString().split('T')[0];
 
     // ==========================================
     // 1. CONFIRMATION NOTIFICATION & EMAIL ATTEMPT

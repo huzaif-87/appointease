@@ -6,6 +6,7 @@ require('dotenv').config();
 
 const { app } = require('../src/server');
 const { User, Provider, Service, Availability, Appointment, Notification } = require('../src/models');
+const { connectDB } = require('../src/config/db');
 const { setTransporter, resetTransporter } = require('../src/services/emailService');
 const { setGeminiClient: setAiClient, resetGeminiClient: resetAiClient, validateAndNormalizeConstraints } = require('../src/services/geminiService');
 
@@ -71,10 +72,7 @@ async function runTests() {
   console.log('====================================================\n');
 
   // Connect to DB
-  await mongoose.connect(
-    process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/appointease',
-    { dbName: 'appointease', serverSelectionTimeoutMS: 5000 }
-  );
+  await connectDB();
 
   // Clean any leftover test records
   await Appointment.deleteMany({ reason: /Hardening Test/i });
@@ -162,8 +160,22 @@ async function runTests() {
     const patientBId = regBRes.data.data.user.id;
     cleanupUserIds.push(patientBId);
 
-    const activeProvider = await Provider.findOne({ status: 'ACTIVE' }).populate('serviceIds');
+    const avail = await Availability.findOne({ isActive: true, startTime: { $lte: '10:00' }, endTime: { $gte: '13:00' } }) || await Availability.findOne({ isActive: true });
+    const activeProvider = await Provider.findById(avail.providerId).populate('serviceIds');
     const activeService = activeProvider.serviceIds[0];
+
+    const dayMap = { Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
+    const targetDay = dayMap[avail.dayOfWeek] ?? 1;
+    const futureDateObj = new Date();
+    futureDateObj.setDate(futureDateObj.getDate() + 3);
+    while (futureDateObj.getDay() !== targetDay) {
+      futureDateObj.setDate(futureDateObj.getDate() + 1);
+    }
+    const testDate1 = futureDateObj.toISOString().split('T')[0];
+    futureDateObj.setDate(futureDateObj.getDate() + 7);
+    const testDate2 = futureDateObj.toISOString().split('T')[0];
+    futureDateObj.setDate(futureDateObj.getDate() + 7);
+    const testDate3 = futureDateObj.toISOString().split('T')[0];
 
     // =========================================================================
     // DOMAIN 1: EMAIL SERVICE RELIABILITY & RECIPIENT BINDING
@@ -181,7 +193,7 @@ async function runTests() {
       body: {
         providerId: activeProvider._id.toString(),
         serviceId: activeService._id.toString(),
-        appointmentDate: '2026-10-20',
+        appointmentDate: testDate1,
         startTime: '10:00',
         reason: 'Hardening Test Confirmation'
       }
@@ -229,7 +241,7 @@ async function runTests() {
       body: {
         providerId: activeProvider._id.toString(),
         serviceId: activeService._id.toString(),
-        appointmentDate: '2026-10-21',
+        appointmentDate: testDate2,
         startTime: '10:00',
         reason: 'Hardening Test Email Failure Non-blocking'
       }
@@ -260,7 +272,7 @@ async function runTests() {
       body: {
         providerId: activeProvider._id.toString(),
         serviceId: activeService._id.toString(),
-        appointmentDate: '2026-10-22',
+        appointmentDate: testDate3,
         startTime: '10:00',
         reason: 'Hardening Test Missing Config Non-blocking'
       }
@@ -290,7 +302,7 @@ async function runTests() {
       path: `/api/appointments/${apptRefId}/reschedule`,
       headers: { Authorization: `Bearer ${patientToken}` },
       body: {
-        appointmentDate: '2026-10-20',
+        appointmentDate: testDate1,
         startTime: '11:00'
       }
     });

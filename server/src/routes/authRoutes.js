@@ -3,7 +3,12 @@ const router = express.Router();
 const { protect } = require('../middleware/authMiddleware');
 const {
   register,
+  registerDoctor,
+  resubmitDoctorApplication,
   login,
+  refreshToken,
+  logout,
+  logoutAll,
   getMe,
   getProfile,
   getDemoToken,
@@ -14,8 +19,24 @@ const {
 // POST /api/auth/register - Register new patient
 router.post('/register', register);
 
+// POST /api/auth/doctor/register - Submit doctor registration application (pending admin approval)
+router.post('/doctor/register', registerDoctor);
+router.post('/register-doctor', registerDoctor);
+
+// POST /api/auth/doctor/resubmit - Resubmit rejected doctor application
+router.post('/doctor/resubmit', resubmitDoctorApplication);
+
 // POST /api/auth/login - Authenticate existing user
 router.post('/login', login);
+
+// POST /api/auth/refresh - Rotate HttpOnly refresh token and issue new access token
+router.post('/refresh', refreshToken);
+
+// POST /api/auth/logout - Revoke current refresh session and clear cookie
+router.post('/logout', logout);
+
+// POST /api/auth/logout-all - Revoke all refresh sessions for authenticated user
+router.post('/logout-all', protect(), logoutAll);
 
 // POST /api/auth/forgot-password - Request password reset link (anti-enumeration)
 router.post('/forgot-password', forgotPassword);

@@ -49,6 +49,20 @@ const appointmentSchema = new mongoose.Schema(
       },
       default: 'CONFIRMED'
     },
+    amount: {
+      type: Number,
+      default: 1
+    },
+    amountPaise: {
+      type: Number,
+      default: 100
+    },
+    currency: {
+      type: String,
+      default: 'INR',
+      trim: true,
+      uppercase: true
+    },
     reason: {
       type: String,
       trim: true,

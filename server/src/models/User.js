@@ -36,6 +36,28 @@ const userSchema = new mongoose.Schema(
       },
       default: 'PATIENT'
     },
+    approvalStatus: {
+      type: String,
+      enum: {
+        values: ['APPROVED', 'PENDING', 'REJECTED', 'SUSPENDED'],
+        message: '{VALUE} is not a supported approval status'
+      },
+      default: 'APPROVED'
+    },
+    rejectionReason: {
+      type: String,
+      trim: true,
+      default: ''
+    },
+    approvedAt: {
+      type: Date,
+      default: null
+    },
+    approvedBy: {
+      type: mongoose.Schema.Types.ObjectId,
+      ref: 'User',
+      default: null
+    },
     phone: {
       type: String,
       trim: true,

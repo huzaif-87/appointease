@@ -17,6 +17,7 @@ import Button from '../../components/common/Button';
 import LoadingState from '../../components/common/LoadingState';
 import ErrorState from '../../components/common/ErrorState';
 import { getProviderDashboard } from '../../services/api';
+import { formatFee, resolveEffectiveFee } from '../../utils/pricing';
 
 const format12Hour = (time24) => {
   if (!time24) return '';
@@ -193,7 +194,9 @@ export const ProviderDashboardPage = () => {
                     <div key={apt._id} className="p-3.5 rounded-xl border border-slate-200 bg-slate-50/60 flex items-center justify-between gap-3 text-xs">
                       <div className="space-y-0.5">
                         <div className="font-extrabold text-slate-900 text-sm">{apt.userId?.name || 'Patient'}</div>
-                        <div className="text-slate-500 font-medium">{apt.serviceId?.name} • ₹{apt.serviceId?.price}</div>
+                        <div className="text-slate-500 font-medium">
+                          {apt.serviceId?.name} • {formatFee(apt.amount ?? resolveEffectiveFee(data.provider, apt.serviceId))}
+                        </div>
                         {apt.reason && <div className="text-slate-600 italic">"Reason: {apt.reason}"</div>}
                       </div>
                       <div className="text-right flex-shrink-0">

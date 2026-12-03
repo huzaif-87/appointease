@@ -17,10 +17,11 @@ import Card, { CardHeader } from '../../components/common/Card';
 import Button from '../../components/common/Button';
 import LoadingState from '../../components/common/LoadingState';
 import ErrorState from '../../components/common/ErrorState';
-import { getAdminOverview } from '../../services/api';
+import { getAdminOverview, getAdminDoctorRequests } from '../../services/api';
 
 export const AdminOverviewPage = () => {
   const [data, setData] = useState(null);
+  const [pendingDoctors, setPendingDoctors] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -28,8 +29,12 @@ export const AdminOverviewPage = () => {
     setLoading(true);
     setError(null);
     try {
-      const response = await getAdminOverview();
+      const [response, requestsRes] = await Promise.all([
+        getAdminOverview(),
+        getAdminDoctorRequests({ status: 'PENDING' }).catch(() => null)
+      ]);
       setData(response?.data || response);
+      setPendingDoctors(requestsRes?.data?.requests || []);
     } catch (err) {
       setError(err.message || 'Failed to retrieve admin overview metrics');
     } finally {
@@ -181,6 +186,56 @@ export const AdminOverviewPage = () => {
               </Card>
             </Link>
           </div>
+
+          {/* Pending Doctor Approval Requests Alert & Preview */}
+          <Card className="border-amber-200 bg-amber-50/50">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-3 border-b border-amber-200/70">
+              <div className="flex items-center gap-2.5">
+                <div className="w-9 h-9 rounded-lg bg-amber-100 text-amber-700 flex items-center justify-center">
+                  <ShieldCheck className="w-5 h-5" />
+                </div>
+                <div>
+                  <h3 className="text-sm font-bold text-slate-900">
+                    Pending Doctor Approval Requests ({data.kpis?.pendingDoctorRequests ?? pendingDoctors.length})
+                  </h3>
+                  <p className="text-xs text-slate-600">
+                    Doctors awaiting administrator verification before accessing the Doctor Portal
+                  </p>
+                </div>
+              </div>
+              <Link
+                to="/admin/doctor-requests"
+                className="text-xs font-bold text-amber-900 bg-amber-100 hover:bg-amber-200 px-3 py-1.5 rounded-lg inline-flex items-center self-start sm:self-auto transition-colors"
+              >
+                <span>Review Requests</span>
+                <ArrowRight className="w-3.5 h-3.5 ml-1" />
+              </Link>
+            </div>
+
+            {pendingDoctors.length === 0 ? (
+              <p className="text-xs text-slate-500 pt-3">No pending doctor registration requests right now.</p>
+            ) : (
+              <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-3">
+                {pendingDoctors.slice(0, 4).map((doc) => (
+                  <div
+                    key={doc._id}
+                    className="p-3 rounded-xl bg-white border border-amber-200/80 flex items-center justify-between gap-3"
+                  >
+                    <div className="min-w-0">
+                      <p className="text-xs font-extrabold text-slate-900 truncate">{doc.name}</p>
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {doc.specialty} • {doc.qualification}
+                      </p>
+                      <p className="text-[11px] text-slate-400 truncate">{doc.email}</p>
+                    </div>
+                    <span className="px-2 py-0.5 rounded-full text-[10px] font-bold bg-amber-100 text-amber-800 border border-amber-200 flex-shrink-0">
+                      PENDING
+                    </span>
+                  </div>
+                ))}
+              </div>
+            )}
+          </Card>
 
           {/* Appointments Status & Service Catalog */}
           <div className="grid grid-cols-1 lg:grid-cols-3 gap-6">

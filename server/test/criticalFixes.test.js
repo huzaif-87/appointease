@@ -2,7 +2,8 @@ require('dotenv').config();
 const http = require('http');
 const mongoose = require('mongoose');
 const { app } = require('../src/server');
-const { User, Appointment, Provider, Service } = require('../src/models');
+const { User, Appointment, Provider, Service, Availability } = require('../src/models');
+const { connectDB } = require('../src/config/db');
 const { sendEmail, setTransporter, resetTransporter } = require('../src/services/emailService');
 const { setGeminiClient: setAiClient, resetGeminiClient: resetAiClient } = require('../src/services/geminiService');
 
@@ -67,10 +68,7 @@ async function runTests() {
   console.log('====================================================\n');
 
   // Connect to DB
-  await mongoose.connect(
-    process.env.MONGO_URI || 'mongodb://127.0.0.1:27017/appointease',
-    { dbName: 'appointease', serverSelectionTimeoutMS: 5000 }
-  );
+  await connectDB();
 
   // Clean any leftover test records from previous aborted runs
   await Appointment.deleteMany({ reason: 'Regular Health Checkup' });
@@ -307,8 +305,18 @@ async function runTests() {
     );
 
     // Book an appointment and verify the email recipient strictly matches registered patient
-    const activeProvider = await Provider.findOne({ status: 'ACTIVE' }).lean();
+    const avail = await Availability.findOne({ isActive: true, startTime: { $lte: '10:00' }, endTime: { $gte: '12:00' } }) || await Availability.findOne({ isActive: true });
+    const activeProvider = await Provider.findById(avail.providerId).lean();
     const activeService = await Service.findOne({ _id: { $in: activeProvider.serviceIds } }).lean();
+
+    const dayMap = { Sunday: 0, Monday: 1, Tuesday: 2, Wednesday: 3, Thursday: 4, Friday: 5, Saturday: 6 };
+    const targetDay = dayMap[avail.dayOfWeek] ?? 1;
+    const futureDateObj = new Date();
+    futureDateObj.setDate(futureDateObj.getDate() + 3);
+    while (futureDateObj.getDay() !== targetDay) {
+      futureDateObj.setDate(futureDateObj.getDate() + 1);
+    }
+    const appointmentDate = futureDateObj.toISOString().split('T')[0];
 
     // Mock transporter to capture email recipient
     let capturedRecipient = null;
@@ -328,8 +336,8 @@ async function runTests() {
       body: {
         providerId: activeProvider._id.toString(),
         serviceId: activeService._id.toString(),
-        appointmentDate: '2026-10-15',
-        startTime: '10:00',
+        appointmentDate,
+        startTime: avail.startTime || '10:00',
         reason: 'Regular Health Checkup'
       }
     });

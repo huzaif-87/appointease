@@ -52,7 +52,7 @@ export const AdminServicesPage = () => {
     description: '',
     category: 'General Consultation',
     durationMinutes: 30,
-    price: 500,
+    price: 1,
     status: 'ACTIVE'
   });
 
@@ -99,7 +99,7 @@ export const AdminServicesPage = () => {
       description: '',
       category: 'General Consultation',
       durationMinutes: 30,
-      price: 500,
+      price: 1,
       status: 'ACTIVE'
     });
     setModalError(null);
@@ -117,7 +117,7 @@ export const AdminServicesPage = () => {
       description: service.description || '',
       category: service.category || 'General Consultation',
       durationMinutes: service.durationMinutes || 30,
-      price: service.price !== undefined ? service.price : 500,
+      price: service.price !== undefined && service.price > 1 ? service.price : '',
       status: service.status || 'ACTIVE'
     });
     setModalError(null);
@@ -137,8 +137,8 @@ export const AdminServicesPage = () => {
     }
 
     const priceNum = parseFloat(formData.price);
-    if (isNaN(priceNum) || priceNum < 0) {
-      setModalError('Price must be a valid non-negative number.');
+    if (isNaN(priceNum) || priceNum <= 1) {
+      setModalError('Price must be a valid amount greater than ₹1.');
       return;
     }
 
@@ -437,12 +437,13 @@ export const AdminServicesPage = () => {
                   <input
                     type="number"
                     min="0"
-                    step="50"
+                    step="1"
                     required
                     value={formData.price}
                     onChange={(e) => setFormData({ ...formData, price: e.target.value })}
                     className="w-full px-3 py-2 border border-slate-300 rounded-xl focus:ring-2 focus:ring-sky-500 focus:outline-none"
                   />
+                  <p className="text-[11px] text-teal-600 mt-1 font-medium">₹1 (100 paise) consultation fee enforced</p>
                 </div>
               </div>
 

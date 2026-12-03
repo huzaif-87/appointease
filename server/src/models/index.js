@@ -7,6 +7,7 @@ const Appointment = require('./Appointment');
 const BookingLock = require('./BookingLock');
 const IdempotencyKey = require('./IdempotencyKey');
 const Notification = require('./Notification');
+const RefreshToken = require('./RefreshToken');
 
 module.exports = {
   User,
@@ -16,6 +17,7 @@ module.exports = {
   Appointment,
   BookingLock,
   IdempotencyKey,
-  Notification
+  Notification,
+  RefreshToken
 };
 
